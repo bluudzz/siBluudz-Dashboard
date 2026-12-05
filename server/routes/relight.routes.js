@@ -26,6 +26,7 @@ import {
 import {
   buildRelightPrompt,
   defaultRelightSettings,
+  normalizeRelightSettings,
   RELIGHT_PROMPT_VERSION,
   relightOptions,
   relightPresets,
@@ -442,10 +443,28 @@ function formatRelightHistoryRow(row, nowMs = Date.now(), r2Cfg = getRelightR2Co
   } catch {
     parsedSettings = {}
   }
-  if (parsedSettings && typeof parsedSettings === 'object' && parsedSettings.intensity && !INTENSITY_IDS.has(parsedSettings.intensity)) {
-    parsedSettings = { ...parsedSettings, intensity: defaultRelightSettings.intensity }
+  const preset = PRESET_IDS.has(row.preset)
+    ? row.preset
+    : PRESET_IDS.has(parsedSettings?.preset)
+      ? parsedSettings.preset
+      : defaultRelightSettings.preset
+  const safeRaw = parsedSettings && typeof parsedSettings === 'object' ? parsedSettings : {}
+  const sanitizedSettings = {
+    preset,
+    intensity: INTENSITY_IDS.has(safeRaw.intensity) ? safeRaw.intensity : defaultRelightSettings.intensity,
+    temperature: relightOptions.temperature.some((o) => o.id === safeRaw.temperature)
+      ? safeRaw.temperature
+      : defaultRelightSettings.temperature,
+    shadows: relightOptions.shadows.some((o) => o.id === safeRaw.shadows)
+      ? safeRaw.shadows
+      : defaultRelightSettings.shadows,
+    pattern: relightOptions.pattern.some((o) => o.id === safeRaw.pattern)
+      ? safeRaw.pattern
+      : defaultRelightSettings.pattern,
+    direction: relightOptions.direction.some((o) => o.id === safeRaw.direction)
+      ? safeRaw.direction
+      : defaultRelightSettings.direction,
   }
-  const preset = row.preset || 'strobist'
   const versionParam = row.created_at ? `?v=${encodeURIComponent(row.created_at)}` : ''
   const beforeFallbackUrl = row.before_filename ? `/api/relight/history/${row.id}/image/before${versionParam}` : ''
   const afterFallbackUrl = row.after_filename ? `/api/relight/history/${row.id}/image/after${versionParam}` : ''
@@ -466,7 +485,7 @@ function formatRelightHistoryRow(row, nowMs = Date.now(), r2Cfg = getRelightR2Co
     id: row.id,
     preset,
     presetLabel: PRESET_LABEL_MAP.get(preset) || preset,
-    settings: parsedSettings,
+    settings: sanitizedSettings,
     instructions: row.instructions || '',
     resolution: row.resolution || '',
     model: row.model || '',
@@ -542,7 +561,7 @@ async function saveRelightHistoryEntry({
     userId,
     preset,
     JSON.stringify(settings || {}),
-    String(instructions || '').slice(0, 1000),
+    String(instructions || '').slice(0, 4000),
     resolution || '',
     model || '',
     String(sourceName || '').slice(0, 140),
@@ -830,11 +849,13 @@ export function createRelightPublicRouter(deps = {}) {
         return res.status(400).json({ error: 'Arahan tambahan tidak valid.' })
       }
 
+      let normalizedSettings
       let prompt
       let sourceBuffer
       let sourceMetadata
       try {
-        prompt = buildRelightPrompt(settings, instructions, requestedResolution)
+        normalizedSettings = normalizeRelightSettings(settings)
+        prompt = buildRelightPrompt(normalizedSettings, instructions, requestedResolution)
         const encoded = sourceImage.slice(sourceImage.indexOf(',') + 1)
         if (encoded.length > 8 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
           throw new Error('Foto sumber tidak valid atau melebihi 6 MB.')
@@ -900,7 +921,7 @@ export function createRelightPublicRouter(deps = {}) {
       ).run(
         randomUUID(),
         req.relightUser.id,
-        String(settings?.preset || 'strobist'),
+        normalizedSettings.preset,
         usedModel || activeModel,
         resolution || ''
       )
@@ -910,7 +931,7 @@ export function createRelightPublicRouter(deps = {}) {
         historyItem = await saveRelightHistoryEntry({
           historyDir,
           userId: req.relightUser.id,
-          settings,
+          settings: normalizedSettings,
           instructions,
           resolution: resolution || '',
           model: usedModel || activeModel,
@@ -995,6 +1016,14 @@ export function createRelightPublicRouter(deps = {}) {
       }
       try {
         const obj = await getR2Object(r2Cfg, filename)
+        if (side === 'after' && hasUnwantedImageMetadata(obj.buffer)) {
+          const cleaned = await stripImageMetadataBuffer(obj.buffer)
+          res.setHeader('Content-Type', cleaned.mimeType)
+          res.setHeader('Cache-Control', 'private, max-age=86400')
+          res.setHeader('X-Content-Type-Options', 'nosniff')
+          res.end(cleaned.buffer)
+          return
+        }
         res.setHeader('Content-Type', mimeType || obj.contentType || 'image/png')
         res.setHeader('Cache-Control', 'private, max-age=86400')
         res.setHeader('X-Content-Type-Options', 'nosniff')

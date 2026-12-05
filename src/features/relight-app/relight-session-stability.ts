@@ -1,3 +1,69 @@
+import {
+  defaultRelightSettings,
+  relightOptions,
+  relightPresets,
+  type RelightResolution,
+  type RelightSettings,
+} from '../../../shared/relight.js'
+
+const PRESET_ID_SET = new Set(relightPresets.map((item) => item.id))
+const OPTION_ID_SETS = {
+  intensity: new Set(relightOptions.intensity.map((item) => item.id)),
+  temperature: new Set(relightOptions.temperature.map((item) => item.id)),
+  shadows: new Set(relightOptions.shadows.map((item) => item.id)),
+  pattern: new Set(relightOptions.pattern.map((item) => item.id)),
+  direction: new Set(relightOptions.direction.map((item) => item.id)),
+} as const
+
+export type StudioResolutionChoice = 'auto' | Exclude<RelightResolution, '1K'>
+
+export function restoreHistoryEditorState(
+  item: {
+    preset?: string
+    settings?: Partial<RelightSettings> | null
+    resolution?: string
+    instructions?: string
+  },
+  allow4k: boolean
+): {
+  settings: RelightSettings
+  resolution: StudioResolutionChoice
+  instructions: string
+} {
+  const rawSettings = item.settings && typeof item.settings === 'object' ? item.settings : {}
+  const candidatePreset =
+    typeof item.preset === 'string' && PRESET_ID_SET.has(item.preset)
+      ? item.preset
+      : typeof rawSettings.preset === 'string' && PRESET_ID_SET.has(rawSettings.preset)
+        ? rawSettings.preset
+        : defaultRelightSettings.preset
+
+  const pickOption = <K extends keyof typeof OPTION_ID_SETS>(key: K): string => {
+    const val = rawSettings[key]
+    return typeof val === 'string' && OPTION_ID_SETS[key].has(val) ? val : defaultRelightSettings[key]
+  }
+
+  const settings: RelightSettings = {
+    preset: candidatePreset,
+    intensity: pickOption('intensity'),
+    temperature: pickOption('temperature'),
+    shadows: pickOption('shadows'),
+    pattern: pickOption('pattern'),
+    direction: pickOption('direction'),
+  }
+
+  const resolution: StudioResolutionChoice =
+    item.resolution === '4K' && allow4k
+      ? '4K'
+      : item.resolution === '2K' || (item.resolution === '4K' && !allow4k)
+        ? '2K'
+        : 'auto'
+
+  const instructions = typeof item.instructions === 'string' ? item.instructions : ''
+
+  return { settings, resolution, instructions }
+}
+
 export interface ComparableRelightUser {
   id: string
   username: string

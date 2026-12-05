@@ -10,7 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { RelightSettings } from '../../../shared/relight.js'
+import { relightOptions, type RelightSettings } from '../../../shared/relight.js'
 import { BeforeAfterSlider } from './BeforeAfterSlider'
 
 export interface RelightHistoryItem {
@@ -362,6 +362,31 @@ export function RelightHistoryView({
                 />
               )}
             </div>
+
+            {(() => {
+              const s = previewItem.settings || {}
+              const lookup = (group: keyof typeof relightOptions, id?: string) =>
+                relightOptions[group].find((opt) => opt.id === id)?.label
+              const chips = [
+                lookup('intensity', s.intensity) ? `Intensitas: ${lookup('intensity', s.intensity)}` : null,
+                lookup('temperature', s.temperature) ? `Suhu: ${lookup('temperature', s.temperature)}` : null,
+                lookup('direction', s.direction) ? `Arah: ${lookup('direction', s.direction)}` : null,
+                lookup('shadows', s.shadows) ? `Bayangan: ${lookup('shadows', s.shadows)}` : null,
+                s.pattern && s.pattern !== 'none' && lookup('pattern', s.pattern)
+                  ? `Pola: ${lookup('pattern', s.pattern)}`
+                  : null,
+                previewItem.resolution ? `Resolusi: ${previewItem.resolution}` : null,
+              ].filter((val): val is string => Boolean(val))
+              return chips.length > 0 ? (
+                <div className="rs-history-recipe-chips" aria-label="Pengaturan generate tersimpan">
+                  {chips.map((label) => (
+                    <span key={label} className="rs-history-recipe-chip rs-num">
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              ) : null
+            })()}
 
             {previewItem.instructions && (
               <p className="rs-history-modal-note">

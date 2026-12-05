@@ -27,6 +27,7 @@ import {
   exportRelightImage,
   isIOSDevice,
   prepareSyncRelightExport,
+  sanitizeImageBlobForDownload,
 } from '@/features/ai-generator/relight-export'
 import { BeforeAfterSlider } from './BeforeAfterSlider'
 import {
@@ -40,6 +41,7 @@ import {
   areHeroSamplesEqual,
   areRelightUsersEqual,
   areSiteConfigsEqual,
+  restoreHistoryEditorState,
   stabilizeHistoryItems,
 } from './relight-session-stability'
 import './relight-app.css'
@@ -96,7 +98,6 @@ const MAX_ZOOM = 8
 const ZOOM_STEP = 1.25
 const DEFAULT_VIEWPORT_CONTENT = 'width=device-width, initial-scale=1.0, viewport-fit=cover'
 const LOCKED_VIEWPORT_CONTENT = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover'
-const VALID_INTENSITY_IDS = new Set(relightOptions.intensity.map((opt) => opt.id))
 
 function resetMobileViewport() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return
@@ -693,24 +694,12 @@ export function RelightStandaloneApp() {
           data: beforeDataUrl,
           name: item.sourceName || `relight-${item.preset}.png`,
         }
-        const rawIntensity = item.settings?.intensity
-        setSettings({
-          ...defaultRelightSettings,
-          ...(item.settings || {}),
-          intensity:
-            rawIntensity && VALID_INTENSITY_IDS.has(rawIntensity)
-              ? rawIntensity
-              : defaultRelightSettings.intensity,
-          preset: item.preset || defaultRelightSettings.preset,
-        })
-        setInstructions(item.instructions || '')
-        setResolution(
-          item.resolution === '4K' && siteConfig.allow4k
-            ? '4K'
-            : item.resolution === '2K'
-              ? '2K'
-              : 'auto'
-        )
+        const restored = restoreHistoryEditorState(item, siteConfig.allow4k)
+        userTouchedResolutionRef.current = true
+        setSettings(restored.settings)
+        setInstructions(restored.instructions)
+        setResolution(restored.resolution)
+        setStudioSheet(null)
         setSource(nextSource)
         setResult({
           image: afterDataUrl,
@@ -743,15 +732,11 @@ export function RelightStandaloneApp() {
         if (!res.ok) {
           throw new Error('Foto tidak lagi tersedia atau sudah melewati masa simpan 14 hari.')
         }
-        const blob = await res.blob()
-        const safeName = (item.sourceName || 'relight-photo').replace(/\.[^.]+$/, '')
-        const ext = blob.type.includes('jpeg')
-          ? 'jpg'
-          : blob.type.includes('webp')
-            ? 'webp'
-            : item.afterFormat === 'jpeg'
-              ? 'jpg'
-              : item.afterFormat || 'png'
+        const rawBlob = await res.blob()
+        const sanitized = await sanitizeImageBlobForDownload(rawBlob, item.afterFormat)
+        const blob = sanitized.blob
+        const ext = sanitized.ext
+        const safeName = (item.sourceName || `photo-${item.id.slice(0, 8)}`).replace(/\.[^.]+$/, '')
         const fullName = `${safeName}-${item.preset}.${ext}`
 
         if (isIOSDevice()) {
