@@ -23,6 +23,7 @@ import {
   clearLoginFailures,
   recordLoginFailure,
 } from '../security.js'
+import { sanitizeNineRouterError } from '../ninerouter-security.js'
 import {
   buildRelightPrompt,
   defaultRelightSettings,
@@ -965,9 +966,9 @@ export function createRelightPublicRouter(deps = {}) {
         },
       })
     } catch (error) {
-      console.error('Standalone Relight error:', error)
+      console.error('Standalone Relight error:', sanitizeNineRouterError(error?.message))
       const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600 ? error.status : 500
-      res.status(status).json({ error: error.message || 'Gagal memproses relight foto.' })
+      res.status(status).json({ error: sanitizeNineRouterError(error?.message, 'Gagal memproses relight foto.') })
     }
   })
 

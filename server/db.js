@@ -2,6 +2,12 @@ import Database from 'better-sqlite3'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mkdir } from 'node:fs/promises'
+import {
+  decodeNineRouterApiKey,
+  encodeNineRouterApiKey,
+  hasNineRouterEncryptionKey,
+  validateNineRouterBaseUrl,
+} from './ninerouter-security.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const dataDirectory = path.resolve(process.env.DATA_DIRECTORY || path.join(__dirname, '..', 'data'))
@@ -331,15 +337,34 @@ export function getSetting(key, defaultValue = '') {
 }
 
 export function setSetting(key, value) {
+  const storedValue =
+    key === 'ninerouter_api_key' ? encodeNineRouterApiKey(value) : String(value)
   db.prepare(`
     insert into app_settings (key, value) values (?, ?)
     on conflict(key) do update set value = excluded.value
-  `).run(key, String(value))
+  `).run(key, storedValue)
 }
 
 export function getNineRouterConfig() {
-  const baseUrl = getSetting('ninerouter_base_url', process.env.NINEROUTER_BASE_URL || 'https://api.9router.com/v1').replace(/\/+$/, '')
-  const apiKey = getSetting('ninerouter_api_key', process.env.NINEROUTER_API_KEY || '')
+  const defaultBaseUrl = process.env.NINEROUTER_BASE_URL || 'https://api.9router.com/v1'
+  const rawBaseUrl = getSetting('ninerouter_base_url', defaultBaseUrl).replace(/\/+$/, '')
+  let baseUrl
+  try {
+    baseUrl = validateNineRouterBaseUrl(rawBaseUrl)
+  } catch {
+    baseUrl = defaultBaseUrl.replace(/\/+$/, '')
+  }
+
+  const storedKey = getSetting('ninerouter_api_key', '')
+  if (storedKey && !storedKey.startsWith('enc:') && hasNineRouterEncryptionKey()) {
+    try {
+      setSetting('ninerouter_api_key', storedKey)
+    } catch {}
+  }
+  const apiKey = storedKey
+    ? decodeNineRouterApiKey(storedKey)
+    : String(process.env.NINEROUTER_API_KEY || '').trim()
+
   const model = getSetting('ninerouter_model', process.env.NINEROUTER_MODEL || '')
   const freeDailyLimit = Number(getSetting('free_ai_daily_limit', process.env.FREE_AI_DAILY_LIMIT || '5'))
   const proDailyLimit = Number(getSetting('pro_ai_daily_limit', process.env.PRO_AI_DAILY_LIMIT || '100'))

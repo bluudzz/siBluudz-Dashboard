@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import { assertSafeNineRouterEndpoint, sanitizeNineRouterError } from './ninerouter-security.js'
 
 function providerError(message, status = 502) {
   const error = new Error(message)
@@ -8,7 +9,7 @@ function providerError(message, status = 502) {
 
 function errorMessage(data, fallback) {
   const message = data?.error?.message || (typeof data?.error === 'string' ? data.error : '') || data?.message
-  return typeof message === 'string' && message.trim() ? message.trim().slice(0, 500) : fallback
+  return sanitizeNineRouterError(message, fallback)
 }
 
 function imageFromResponse(data) {
@@ -80,8 +81,10 @@ export async function requestImageEdit({ baseUrl, apiKey, model, sceneImage, pro
   while (remainder) [divisor, remainder] = [remainder, divisor % remainder]
   const aspectRatio = width / divisor <= 99 && height / divisor <= 99 ? `${width / divisor}:${height / divisor}` : undefined
   const base = baseUrl.replace(/\/+$/, '').replace(/\/(chat\/completions|models|images\/(?:generations|edits))$/, '')
-  const response = await fetch(`${base}/images/generations`, {
+  const endpoint = await assertSafeNineRouterEndpoint(`${base}/images/generations`)
+  const response = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'error',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', Accept: 'text/event-stream, application/json' },
     body: JSON.stringify({
       model, prompt, n: 1, stream: true, output_format: 'png', response_format: 'b64_json', image_detail: 'high', aspect_ratio: aspectRatio,
@@ -96,7 +99,7 @@ export async function requestImageEdit({ baseUrl, apiKey, model, sceneImage, pro
     const text = await response.text()
     let data
     try { data = JSON.parse(text) } catch { data = null }
-    const fallback = text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) || response.statusText || 'Provider gambar tidak tersedia.'
+    const fallback = sanitizeNineRouterError(text, response.statusText || 'Provider gambar tidak tersedia.')
     throw providerError(`9router (${response.status}): ${errorMessage(data, fallback)}`, response.status)
   }
   const contentType = response.headers.get('content-type') || ''

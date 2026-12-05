@@ -11,6 +11,11 @@ import { buildProductSwapPrompt } from '../../shared/product-swap.js'
 import { requestImageEdit } from '../ai-image-edit.js'
 import { stripImageMetadataDataUrl } from '../image-metadata.js'
 import { pickPreferredLatestTextModel } from '../../shared/model-catalog.js'
+import {
+  assertSafeNineRouterEndpoint,
+  resolveNineRouterRequestAuth,
+  sanitizeNineRouterError,
+} from '../ninerouter-security.js'
 
 const router = Router()
 
@@ -82,28 +87,35 @@ export function getModelsEndpoint(baseUrl) {
 
 export async function fetchNineRouterModels(customBaseUrl, customApiKey) {
   const config = getNineRouterConfig()
-  const baseUrl = (customBaseUrl || config.baseUrl || 'https://api.9router.com/v1').replace(/\/+$/, '')
-  const apiKey = customApiKey || config.apiKey
+  const { baseUrl, apiKey, isDefaultTarget } = resolveNineRouterRequestAuth({
+    customBaseUrl,
+    customApiKey,
+    storedBaseUrl: config.baseUrl || 'https://api.9router.com/v1',
+    storedApiKey: config.apiKey,
+  })
 
   if (!apiKey) {
     throw new Error('API Key 9router belum disetel.')
   }
 
-  const endpoint = getModelsEndpoint(baseUrl)
+  const endpoint = await assertSafeNineRouterEndpoint(getModelsEndpoint(baseUrl))
   const response = await fetch(endpoint, {
     method: 'GET',
+    redirect: 'error',
     signal: AbortSignal.timeout(10000),
     headers: {
       'Authorization': `Bearer ${apiKey}`,
     },
-
   })
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => '')
     let parsed
     try { parsed = JSON.parse(errorText) } catch { parsed = null }
-    const errMsg = parsed?.error?.message || parsed?.message || errorText || `HTTP ${response.status}`
+    const errMsg = sanitizeNineRouterError(
+      parsed?.error?.message || parsed?.message || errorText,
+      `HTTP ${response.status}`
+    )
     throw new Error(`Gagal mendeteksi model (${response.status}): ${errMsg}`)
   }
 
@@ -129,12 +141,11 @@ export async function fetchNineRouterModels(customBaseUrl, customApiKey) {
     }))
 
   const uniqueModels = Array.from(new Set(list)).sort()
-  if (uniqueModels.length > 0) {
+  if (uniqueModels.length > 0 && isDefaultTarget) {
     setSetting('ninerouter_available_models', JSON.stringify(uniqueModels))
     setSetting('ninerouter_model_catalog', JSON.stringify(catalog))
     setSetting('ninerouter_models_synced_at', new Date().toISOString())
-    const isDefaultTarget = (!customBaseUrl || baseUrl === config.baseUrl) && (!customApiKey || customApiKey === config.apiKey)
-    if (isDefaultTarget && (!config.model || !uniqueModels.includes(config.model))) {
+    if (!config.model || !uniqueModels.includes(config.model)) {
       setSetting('ninerouter_model', pickDefaultTextModel(uniqueModels, ''))
     }
   }
@@ -203,12 +214,20 @@ export const MUSE_IMAGE_MODELS = [
 
 export async function fetchNineRouterImageModels(customBaseUrl, customApiKey) {
   const config = getNineRouterConfig()
-  const baseUrl = (customBaseUrl || config.baseUrl).replace(/\/+$/, '').replace(/\/(chat\/completions|models)$/, '')
-  const apiKey = customApiKey || config.apiKey
+  const resolved = resolveNineRouterRequestAuth({
+    customBaseUrl,
+    customApiKey,
+    storedBaseUrl: config.baseUrl,
+    storedApiKey: config.apiKey,
+  })
+  const baseUrl = resolved.baseUrl.replace(/\/+$/, '').replace(/\/(chat\/completions|models)$/, '')
+  const apiKey = resolved.apiKey
   if (!apiKey) throw new Error('API Key 9router belum disetel.')
 
   const catalogs = await Promise.allSettled(['/models/image', '/models'].map(async path => {
-    const response = await fetch(`${baseUrl}${path}`, {
+    const endpoint = await assertSafeNineRouterEndpoint(`${baseUrl}${path}`)
+    const response = await fetch(endpoint, {
+      redirect: 'error',
       headers: { 'Authorization': `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(10000),
     })
@@ -224,12 +243,11 @@ export async function fetchNineRouterImageModels(customBaseUrl, customApiKey) {
   const successful = catalogs.filter(result => result.status === 'fulfilled')
   if (!successful.length) throw catalogs[0].reason
   const models = Array.from(new Set(successful.flatMap(result => result.value))).sort()
-  if (models.length > 0) {
+  if (models.length > 0 && resolved.isDefaultTarget) {
     setSetting('ninerouter_available_image_models', JSON.stringify(models))
     setSetting('ninerouter_image_models_synced_at', new Date().toISOString())
-    const isDefaultTarget = (!customBaseUrl || baseUrl === config.baseUrl.replace(/\/+$/, '').replace(/\/(chat\/completions|models)$/, '')) && (!customApiKey || customApiKey === config.apiKey)
     const configured = getImageModelName()
-    if (isDefaultTarget && configured && !models.includes(configured)) {
+    if (configured && !models.includes(configured)) {
       setSetting('ninerouter_image_model', pickDefaultImageModel(models, ''))
     }
   }
@@ -244,8 +262,12 @@ export async function callNineRouterImageEdit({ sceneImage, productImage, prompt
 
 export async function callNineRouterChat({ messages, temperature = 0.7, maxTokens = 2000, tools, model: customModel, baseUrl: customBaseUrl, apiKey: customApiKey }) {
   const config = getNineRouterConfig()
-  const baseUrl = (customBaseUrl || config.baseUrl || 'https://api.9router.com/v1').replace(/\/+$/, '')
-  const apiKey = customApiKey || config.apiKey
+  const { baseUrl, apiKey } = resolveNineRouterRequestAuth({
+    customBaseUrl,
+    customApiKey,
+    storedBaseUrl: config.baseUrl || 'https://api.9router.com/v1',
+    storedApiKey: config.apiKey,
+  })
   const modelToUse = customModel || config.model
 
   if (!modelToUse) {
@@ -256,14 +278,15 @@ export async function callNineRouterChat({ messages, temperature = 0.7, maxToken
     throw new Error('API Key 9router belum dikonfigurasi. Silakan atur di menu Pengaturan Admin.')
   }
 
-  const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`
+  const rawEndpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`
+  const endpoint = await assertSafeNineRouterEndpoint(rawEndpoint)
   const response = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${apiKey}`,
     },
-
     body: JSON.stringify({
       model: modelToUse,
       messages,
@@ -279,7 +302,10 @@ export async function callNineRouterChat({ messages, temperature = 0.7, maxToken
     const errorText = await response.text().catch(() => '')
     let parsed
     try { parsed = JSON.parse(errorText) } catch { parsed = null }
-    const errMsg = parsed?.error?.message || parsed?.message || errorText || `HTTP ${response.status}`
+    const errMsg = sanitizeNineRouterError(
+      parsed?.error?.message || parsed?.message || errorText,
+      `HTTP ${response.status}`
+    )
     throw new Error(`9router error (${response.status}): ${errMsg}`)
   }
 
@@ -293,7 +319,7 @@ export async function callNineRouterChat({ messages, temperature = 0.7, maxToken
       const lineJson = lines[lines.length - 1].replace(/^data:\s*/, '')
       data = JSON.parse(lineJson)
     } else {
-      throw new Error(`Respon 9router bukan JSON yang valid: ${resText.slice(0, 100)}`)
+      throw new Error(`Respon 9router bukan JSON yang valid: ${sanitizeNineRouterError(resText.slice(0, 100), 'format tidak dikenali')}`)
     }
   }
 
@@ -323,7 +349,7 @@ router.get('/status', requireUser, async (req, res) => {
   res.json({
     configured: Boolean(apiKey && model),
     model,
-    baseUrl,
+    ...(req.user.role === 'admin' ? { baseUrl } : {}),
     tier: userTier,
     role: req.user.role,
     dailyLimit,
@@ -362,7 +388,7 @@ router.get('/models', requireUser, async (req, res) => {
       catalog: getModelCatalog(),
       syncedAt: getSetting('ninerouter_models_synced_at', ''),
       defaultModel: config.model || cachedModels[0] || '',
-      error: error.message,
+      error: sanitizeNineRouterError(error?.message, 'Gagal memuat daftar model AI.'),
     })
   }
 })
@@ -539,9 +565,9 @@ Gunakan bahasa Indonesia yang lugas, konkret, dan hindari path atau klaim fiktif
       },
     })
   } catch (error) {
-    console.error('AI Generation error:', error)
+    console.error('AI Generation error:', sanitizeNineRouterError(error?.message))
     res.status(500).json({
-      error: error.message || 'Terjadi kesalahan saat memproses permintaan AI.',
+      error: sanitizeNineRouterError(error?.message, 'Terjadi kesalahan saat memproses permintaan AI.'),
     })
   }
 })
@@ -648,9 +674,9 @@ router.post(['/image-edit', '/image-relight'], requireSameOrigin, requireUser, a
       },
     })
   } catch (error) {
-    console.error('AI Image edit error:', error)
+    console.error('AI Image edit error:', sanitizeNineRouterError(error?.message))
     const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600 ? error.status : 500
-    res.status(status).json({ error: error.message || 'Gagal memproses pengeditan gambar.' })
+    res.status(status).json({ error: sanitizeNineRouterError(error?.message, 'Gagal memproses pengeditan gambar.') })
   }
 })
 
@@ -662,7 +688,12 @@ router.get('/image-models', requireUser, async (req, res) => {
     res.json({ success: true, models, defaultModel: pickDefaultImageModel(models, configuredModel) })
   } catch (error) {
     const cached = getCachedImageModels()
-    res.json({ success: false, models: cached, defaultModel: cached.length ? pickDefaultImageModel(cached, getImageModelName()) : '', error: error.message })
+    res.json({
+      success: false,
+      models: cached,
+      defaultModel: cached.length ? pickDefaultImageModel(cached, getImageModelName()) : '',
+      error: sanitizeNineRouterError(error?.message, 'Gagal memuat daftar model gambar.'),
+    })
   }
 })
 

@@ -10,6 +10,12 @@ import {
   callNineRouterChat,
   getImageModelName,
 } from './ai.routes.js'
+import {
+  maskNineRouterApiKey,
+  resolveNineRouterRequestAuth,
+  sanitizeNineRouterError,
+  validateNineRouterBaseUrl,
+} from '../ninerouter-security.js'
 
 const router = Router()
 
@@ -234,7 +240,7 @@ router.get('/ai-settings', requireAdmin, async (req, res) => {
     freeDailyLimit,
     proDailyLimit,
     hasApiKey: Boolean(apiKey),
-    apiKeyMasked: apiKey ? `${apiKey.slice(0, 4)}...${apiKey.slice(-4)}` : '',
+    apiKeyMasked: maskNineRouterApiKey(apiKey),
     availableModels,
     availableImageModels: getCachedImageModels(),
     syncedAt: getSetting('ninerouter_models_synced_at', ''),
@@ -242,56 +248,70 @@ router.get('/ai-settings', requireAdmin, async (req, res) => {
 })
 
 router.post('/ai-settings', requireSameOrigin, requireAdmin, (req, res) => {
-  const { baseUrl, apiKey, model, imageModel, freeDailyLimit, proDailyLimit, availableModels } = req.body || {}
-
-  if (typeof baseUrl === 'string' && baseUrl.trim()) {
-    setSetting('ninerouter_base_url', baseUrl.trim())
-  }
-  if (typeof apiKey === 'string' && apiKey.trim()) {
-    setSetting('ninerouter_api_key', apiKey.trim())
-  }
-  if (typeof model === 'string' && model.trim()) {
-    setSetting('ninerouter_model', model.trim())
-  }
-  if (typeof imageModel === 'string') {
-    setSetting('ninerouter_image_model', imageModel.trim())
-  }
-  if (Number.isInteger(Number(freeDailyLimit)) && Number(freeDailyLimit) >= 0) {
-    setSetting('free_ai_daily_limit', String(freeDailyLimit))
-  }
-  if (Number.isInteger(Number(proDailyLimit)) && Number(proDailyLimit) >= 0) {
-    setSetting('pro_ai_daily_limit', String(proDailyLimit))
-  }
-  if (Array.isArray(availableModels) && availableModels.length > 0) {
-    setSetting('ninerouter_available_models', JSON.stringify(availableModels))
-  }
-
-  const updated = getNineRouterConfig()
-  let savedModels = []
   try {
-    savedModels = JSON.parse(getSetting('ninerouter_available_models', '[]'))
-  } catch {}
+    const { baseUrl, apiKey, model, imageModel, freeDailyLimit, proDailyLimit, availableModels } = req.body || {}
 
-  res.json({
-    success: true,
-    message: 'Pengaturan 9router berhasil disimpan.',
-    config: {
-      baseUrl: updated.baseUrl,
-      model: updated.model,
-      imageModel: getImageModelName(),
-      freeDailyLimit: updated.freeDailyLimit,
-      proDailyLimit: updated.proDailyLimit,
-      hasApiKey: Boolean(updated.apiKey),
-      availableModels: savedModels,
-    },
-  })
+    if (typeof baseUrl === 'string' && baseUrl.trim()) {
+      const normalizedBaseUrl = validateNineRouterBaseUrl(baseUrl.trim())
+      setSetting('ninerouter_base_url', normalizedBaseUrl)
+    }
+    if (typeof apiKey === 'string' && apiKey.trim()) {
+      setSetting('ninerouter_api_key', apiKey.trim())
+    }
+    if (typeof model === 'string' && model.trim()) {
+      setSetting('ninerouter_model', model.trim())
+    }
+    if (typeof imageModel === 'string') {
+      setSetting('ninerouter_image_model', imageModel.trim())
+    }
+    if (Number.isInteger(Number(freeDailyLimit)) && Number(freeDailyLimit) >= 0) {
+      setSetting('free_ai_daily_limit', String(freeDailyLimit))
+    }
+    if (Number.isInteger(Number(proDailyLimit)) && Number(proDailyLimit) >= 0) {
+      setSetting('pro_ai_daily_limit', String(proDailyLimit))
+    }
+    if (Array.isArray(availableModels) && availableModels.length > 0) {
+      setSetting('ninerouter_available_models', JSON.stringify(availableModels))
+    }
+
+    const updated = getNineRouterConfig()
+    let savedModels = []
+    try {
+      savedModels = JSON.parse(getSetting('ninerouter_available_models', '[]'))
+    } catch {}
+
+    res.json({
+      success: true,
+      message: 'Pengaturan 9router berhasil disimpan.',
+      config: {
+        baseUrl: updated.baseUrl,
+        model: updated.model,
+        imageModel: getImageModelName(),
+        freeDailyLimit: updated.freeDailyLimit,
+        proDailyLimit: updated.proDailyLimit,
+        hasApiKey: Boolean(updated.apiKey),
+        apiKeyMasked: maskNineRouterApiKey(updated.apiKey),
+        availableModels: savedModels,
+      },
+    })
+  } catch (error) {
+    const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 500
+    res.status(status).json({
+      success: false,
+      error: sanitizeNineRouterError(error?.message, 'Gagal menyimpan pengaturan 9router.'),
+    })
+  }
 })
 
 router.post('/fetch-models', requireSameOrigin, requireAdmin, async (req, res) => {
   try {
     const config = getNineRouterConfig()
-    const baseUrl = req.body?.baseUrl?.trim() || config.baseUrl
-    const apiKey = req.body?.apiKey?.trim() || config.apiKey
+    const { baseUrl, apiKey } = resolveNineRouterRequestAuth({
+      customBaseUrl: req.body?.baseUrl,
+      customApiKey: req.body?.apiKey,
+      storedBaseUrl: config.baseUrl,
+      storedApiKey: config.apiKey,
+    })
 
     if (!apiKey) {
       return res.status(400).json({ success: false, error: 'API Key 9router belum disetel.' })
@@ -312,9 +332,10 @@ router.post('/fetch-models', requireSameOrigin, requireAdmin, async (req, res) =
       syncedAt: getSetting('ninerouter_models_synced_at', ''),
     })
   } catch (error) {
-    res.status(500).json({
+    const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 500
+    res.status(status).json({
       success: false,
-      error: error.message || 'Gagal mengambil daftar model dari 9router.',
+      error: sanitizeNineRouterError(error?.message, 'Gagal mengambil daftar model dari 9router.'),
     })
   }
 })
@@ -322,8 +343,12 @@ router.post('/fetch-models', requireSameOrigin, requireAdmin, async (req, res) =
 router.post('/test-9router', requireSameOrigin, requireAdmin, async (req, res) => {
   try {
     const config = getNineRouterConfig()
-    const baseUrl = req.body?.baseUrl?.trim() || config.baseUrl
-    const apiKey = req.body?.apiKey?.trim() || config.apiKey
+    const { baseUrl, apiKey } = resolveNineRouterRequestAuth({
+      customBaseUrl: req.body?.baseUrl,
+      customApiKey: req.body?.apiKey,
+      storedBaseUrl: config.baseUrl,
+      storedApiKey: config.apiKey,
+    })
     let model = req.body?.model?.trim() || config.model
 
     if (!apiKey) {
@@ -345,7 +370,7 @@ router.post('/test-9router', requireSameOrigin, requireAdmin, async (req, res) =
       detectedModels = await fetchNineRouterModels(baseUrl, apiKey)
       detectedImageModels = await fetchNineRouterImageModels(baseUrl, apiKey).catch(() => getCachedImageModels())
     } catch (modelErr) {
-      console.warn('Auto-fetch models during test:', modelErr.message)
+      console.warn('Auto-fetch models during test:', sanitizeNineRouterError(modelErr?.message))
     }
 
     res.json({
@@ -358,9 +383,10 @@ router.post('/test-9router', requireSameOrigin, requireAdmin, async (req, res) =
       syncedAt: getSetting('ninerouter_models_synced_at', ''),
     })
   } catch (error) {
-    res.status(500).json({
+    const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 500
+    res.status(status).json({
       success: false,
-      error: error.message || 'Gagal menghubungi 9router.',
+      error: sanitizeNineRouterError(error?.message, 'Gagal menghubungi 9router.'),
     })
   }
 })

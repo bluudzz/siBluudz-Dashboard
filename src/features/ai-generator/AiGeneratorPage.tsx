@@ -50,7 +50,7 @@ interface ModelCatalogEntry {
 interface AiStatus {
   configured: boolean
   model: string
-  baseUrl: string
+  baseUrl?: string
   tier: 'free' | 'pro'
   role: 'admin' | 'user'
   dailyLimit: number
