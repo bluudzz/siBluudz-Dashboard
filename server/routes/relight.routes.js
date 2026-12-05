@@ -34,14 +34,124 @@ import { GENERATED_RETENTION_DAYS, relightHistoryDirectory } from '../generated-
 const RELIGHT_COOKIE_NAME = 'relight_session'
 const RELIGHT_DEFAULT_LIMIT_KEY = 'relight_default_daily_limit'
 const RELIGHT_IMAGE_MODEL_KEY = 'relight_standalone_image_model'
+const RELIGHT_SITE_CONFIG_KEY = 'relight_standalone_site_config'
 const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{3,30}$/
 const PRESET_IDS = new Set(relightPresets.map((preset) => preset.id))
 const PRESET_LABEL_MAP = new Map(relightPresets.map((preset) => [preset.id, preset.label]))
 const HISTORY_ID_PATTERN = /^[a-zA-Z0-9-]{8,64}$/
 const DAY_MS = 24 * 60 * 60 * 1000
 
+const DEFAULT_RELIGHT_SITE_CONFIG = {
+  studioTitle: 'Relight Studio',
+  studioSubtitle: 'by siBluudz',
+  loginHeadline: 'Pencahayaan studio presisi untuk potret dan produk',
+  announcement: '',
+  supportUrl: '',
+  supportLabel: 'Hubungi Admin',
+  defaultResolution: 'auto',
+  allow4k: true,
+  allowSelfPasswordChange: true,
+  maintenanceMode: false,
+}
+
 export const relightSamplesDir = path.join(dataDirectory, 'relight-samples')
 export const relightHistoryDir = relightHistoryDirectory
+
+function sanitizeSupportUrl(raw) {
+  const trimmed = String(raw || '').trim().slice(0, 240)
+  if (!trimmed) return ''
+  if (/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(trimmed)) return trimmed
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString()
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function getRelightSiteConfig() {
+  const raw = getSetting(RELIGHT_SITE_CONFIG_KEY, '')
+  let saved = {}
+  if (raw) {
+    try {
+      saved = JSON.parse(raw) || {}
+    } catch {
+      saved = {}
+    }
+  }
+  const cleanTitle = String(saved.studioTitle ?? DEFAULT_RELIGHT_SITE_CONFIG.studioTitle).trim().slice(0, 60)
+  const cleanSubtitle = String(saved.studioSubtitle ?? DEFAULT_RELIGHT_SITE_CONFIG.studioSubtitle).trim().slice(0, 80)
+  const cleanHeadline = String(saved.loginHeadline ?? DEFAULT_RELIGHT_SITE_CONFIG.loginHeadline).trim().slice(0, 120)
+  const cleanSupportLabel = String(saved.supportLabel ?? DEFAULT_RELIGHT_SITE_CONFIG.supportLabel).trim().slice(0, 40)
+  const supportUrl = sanitizeSupportUrl(saved.supportUrl) || ''
+  const defaultResolution = ['auto', '2K', '4K'].includes(saved.defaultResolution) ? saved.defaultResolution : 'auto'
+  const allow4k = saved.allow4k !== false
+  return {
+    studioTitle: cleanTitle || DEFAULT_RELIGHT_SITE_CONFIG.studioTitle,
+    studioSubtitle: cleanSubtitle,
+    loginHeadline: cleanHeadline || DEFAULT_RELIGHT_SITE_CONFIG.loginHeadline,
+    announcement: String(saved.announcement ?? '').trim().slice(0, 280),
+    supportUrl,
+    supportLabel: cleanSupportLabel || DEFAULT_RELIGHT_SITE_CONFIG.supportLabel,
+    defaultResolution: !allow4k && defaultResolution === '4K' ? '2K' : defaultResolution,
+    allow4k,
+    allowSelfPasswordChange: saved.allowSelfPasswordChange !== false,
+    maintenanceMode: Boolean(saved.maintenanceMode),
+  }
+}
+
+function updateRelightSiteConfig(patch = {}) {
+  const current = getRelightSiteConfig()
+  const next = { ...current }
+  if (typeof patch.studioTitle === 'string') {
+    const v = patch.studioTitle.trim().slice(0, 60)
+    next.studioTitle = v || DEFAULT_RELIGHT_SITE_CONFIG.studioTitle
+  }
+  if (typeof patch.studioSubtitle === 'string') {
+    next.studioSubtitle = patch.studioSubtitle.trim().slice(0, 80)
+  }
+  if (typeof patch.loginHeadline === 'string') {
+    const v = patch.loginHeadline.trim().slice(0, 120)
+    next.loginHeadline = v || DEFAULT_RELIGHT_SITE_CONFIG.loginHeadline
+  }
+  if (typeof patch.announcement === 'string') {
+    next.announcement = patch.announcement.trim().slice(0, 280)
+  }
+  if (typeof patch.supportLabel === 'string') {
+    const v = patch.supportLabel.trim().slice(0, 40)
+    next.supportLabel = v || DEFAULT_RELIGHT_SITE_CONFIG.supportLabel
+  }
+  if (patch.supportUrl !== undefined) {
+    const sanitized = sanitizeSupportUrl(patch.supportUrl)
+    if (sanitized === null) {
+      throw new Error('Link kontak admin harus berupa URL https:// atau mailto: yang valid.')
+    }
+    next.supportUrl = sanitized
+  }
+  if (typeof patch.allow4k === 'boolean') {
+    next.allow4k = patch.allow4k
+  }
+  if (patch.defaultResolution !== undefined) {
+    if (!['auto', '2K', '4K'].includes(patch.defaultResolution)) {
+      throw new Error('Resolusi default harus auto, 2K, atau 4K.')
+    }
+    next.defaultResolution = patch.defaultResolution
+  }
+  if (!next.allow4k && next.defaultResolution === '4K') {
+    next.defaultResolution = '2K'
+  }
+  if (typeof patch.allowSelfPasswordChange === 'boolean') {
+    next.allowSelfPasswordChange = patch.allowSelfPasswordChange
+  }
+  if (typeof patch.maintenanceMode === 'boolean') {
+    next.maintenanceMode = patch.maintenanceMode
+  }
+  setSetting(RELIGHT_SITE_CONFIG_KEY, JSON.stringify(next))
+  return next
+}
 
 function getRelightOrigin(overrideOrigin) {
   return String(overrideOrigin || process.env.RELIGHT_APP_ORIGIN || 'https://relight.sibluudz.my.id').replace(/\/+$/, '')
@@ -381,14 +491,15 @@ export function createRelightPublicRouter(deps = {}) {
   router.get('/auth/me', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
     const heroSample = getHeroSampleSummary(samplesDir)
+    const siteConfig = getRelightSiteConfig()
     const session = readRelightSessionUser(req)
     if (!session) {
       if (parseCookies(req.headers.cookie)[RELIGHT_COOKIE_NAME]) {
         clearRelightSessionCookie(res)
       }
-      return res.json({ authenticated: false, heroSample })
+      return res.json({ authenticated: false, heroSample, siteConfig })
     }
-    res.json({ authenticated: true, user: formatRelightUser(session.user), heroSample })
+    res.json({ authenticated: true, user: formatRelightUser(session.user), heroSample, siteConfig })
   })
 
   router.post('/auth/login', requireRelightSameOrigin, rateLimitAuth, async (req, res, next) => {
@@ -460,6 +571,83 @@ export function createRelightPublicRouter(deps = {}) {
     }
   })
 
+  router.patch('/account/profile', requireRelightSameOrigin, requireRelightUser, (req, res) => {
+    const rawName = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : undefined
+    const rawEmail = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : undefined
+
+    const updates = {}
+    if (rawName !== undefined) {
+      updates.name = rawName || req.relightUser.username
+    }
+    if (rawEmail !== undefined) {
+      if (rawEmail && !isValidEmail(rawEmail)) {
+        return res.status(400).json({ error: 'Format email tidak valid.' })
+      }
+      if (rawEmail) {
+        const dup = db
+          .prepare('select id from relight_users where lower(email) = ? and id != ?')
+          .get(rawEmail, req.relightUser.id)
+        if (dup) {
+          return res.status(409).json({ error: 'Email tersebut sudah terdaftar di akun lain.' })
+        }
+      }
+      updates.email = rawEmail || null
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ error: 'Tidak ada perubahan profil yang dikirim.' })
+    }
+
+    const assignments = Object.keys(updates)
+      .map((field) => `${field} = @${field}`)
+      .join(', ')
+    db.prepare(`update relight_users set ${assignments}, updated_at = datetime('now') where id = @id`).run({
+      ...updates,
+      id: req.relightUser.id,
+    })
+
+    const updated = db.prepare('select * from relight_users where id = ?').get(req.relightUser.id)
+    res.json({ user: formatRelightUser(updated) })
+  })
+
+  router.post('/account/password', requireRelightSameOrigin, requireRelightUser, async (req, res, next) => {
+    try {
+      const siteConfig = getRelightSiteConfig()
+      if (!siteConfig.allowSelfPasswordChange) {
+        return res.status(403).json({ error: 'Perubahan kata sandi mandiri sedang dinonaktifkan oleh administrator.' })
+      }
+
+      const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : ''
+      const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : ''
+
+      if (!currentPassword || !newPassword) {
+        return res.status(400).json({ error: 'Kata sandi saat ini dan kata sandi baru wajib diisi.' })
+      }
+      if (newPassword.length < 6 || newPassword.length > 200) {
+        return res.status(400).json({ error: 'Kata sandi baru minimal 6 karakter.' })
+      }
+
+      const fresh = db.prepare('select * from relight_users where id = ?').get(req.relightUser.id)
+      if (!fresh || !(await verifyPassword(currentPassword, fresh.password_hash))) {
+        return res.status(401).json({ error: 'Kata sandi saat ini tidak sesuai.' })
+      }
+
+      const passwordHash = await hashPassword(newPassword)
+      db.prepare(`update relight_users set password_hash = ?, updated_at = datetime('now') where id = ?`).run(
+        passwordHash,
+        req.relightUser.id
+      )
+      db.prepare('delete from relight_sessions where user_id = ? and token_hash != ?').run(
+        req.relightUser.id,
+        req.relightSessionTokenHash || ''
+      )
+
+      res.json({ success: true, message: 'Kata sandi Anda berhasil diperbarui.' })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   router.get('/presets', requireRelightUser, (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
     const { apiKey } = getNineRouterConfig()
@@ -467,11 +655,19 @@ export function createRelightPublicRouter(deps = {}) {
       configured: Boolean(apiKey),
       presets: buildSampleSummaryMap(samplesDir),
       user: formatRelightUser(req.relightUser),
+      siteConfig: getRelightSiteConfig(),
     })
   })
 
   router.post('/process', requireRelightSameOrigin, requireRelightUser, async (req, res) => {
     try {
+      const siteConfig = getRelightSiteConfig()
+      if (siteConfig.maintenanceMode) {
+        return res.status(503).json({
+          error: 'Relight Studio sedang dalam pemeliharaan terjadwal. Silakan coba kembali beberapa saat lagi.',
+        })
+      }
+
       const config = getNineRouterConfig()
       if (!config.apiKey) {
         return res.status(503).json({ error: 'Layanan AI 9router belum dikonfigurasi oleh admin.' })
@@ -500,6 +696,9 @@ export function createRelightPublicRouter(deps = {}) {
       } = req.body || {}
       if (requestedResolution !== undefined && !['1K', '2K', '4K'].includes(requestedResolution)) {
         return res.status(400).json({ error: 'Resolusi harus 1K, 2K, atau 4K.' })
+      }
+      if (!siteConfig.allow4k && requestedResolution === '4K') {
+        return res.status(400).json({ error: 'Resolusi 4K sedang dinonaktifkan oleh administrator.' })
       }
       if (typeof sourceImage !== 'string' || !/^data:image\/(png|jpe?g|webp);base64,/.test(sourceImage)) {
         return res.status(400).json({ error: 'Unggah foto sumber PNG, JPG, atau WEBP.' })
@@ -697,21 +896,28 @@ export function createRelightPublicRouter(deps = {}) {
 export function createRelightAdminRouter(deps = {}) {
   const router = Router()
   const samplesDir = deps.samplesDir || relightSamplesDir
+  const historyDir = deps.historyDir || relightHistoryDir
 
   router.get('/overview', requireAdmin, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+    const nowMs = Date.now()
+    const cutoffIso = formatSqliteUtc(nowMs - GENERATED_RETENTION_DAYS * DAY_MS)
     const users = db
       .prepare(
         `select u.*,
                 (select count(*) from relight_usage_logs l where l.user_id = u.id and date(l.created_at, '+7 hours') = date('now', '+7 hours')) as usage_today,
-                (select count(*) from relight_usage_logs l where l.user_id = u.id) as usage_total
+                (select count(*) from relight_usage_logs l where l.user_id = u.id) as usage_total,
+                (select count(*) from relight_history h where h.user_id = u.id and h.created_at >= @cutoffIso) as history_count,
+                (select count(*) from relight_sessions s where s.user_id = u.id and s.expires_at > @nowMs) as active_sessions
          from relight_users u
          order by u.created_at desc`
       )
-      .all()
+      .all({ cutoffIso, nowMs })
       .map((u) => {
         const usageToday = Number(u.usage_today || 0)
         const usageTotal = Number(u.usage_total || 0)
+        const historyCount = Number(u.history_count || 0)
+        const activeSessions = Number(u.active_sessions || 0)
         const quotaLimit = Number.isInteger(u.daily_limit) ? u.daily_limit : getDefaultDailyLimit()
         return {
           id: u.id,
@@ -723,6 +929,8 @@ export function createRelightAdminRouter(deps = {}) {
           quotaLimit,
           usageToday,
           usageTotal,
+          historyCount,
+          activeSessions,
           remaining: quotaLimit >= 9999 ? 9999 : Math.max(0, quotaLimit - usageTotal),
           note: u.note || '',
           lastLoginAt: u.last_login_at || '',
@@ -730,9 +938,16 @@ export function createRelightAdminRouter(deps = {}) {
         }
       })
 
+    const totalUsageAllTime = users.reduce((sum, u) => sum + (u.usageTotal || 0), 0)
+    const totalActiveHistory = users.reduce((sum, u) => sum + (u.historyCount || 0), 0)
     const { apiKey, baseUrl } = getNineRouterConfig()
     res.json({
       users,
+      stats: {
+        totalUsageAllTime,
+        totalActiveHistory,
+        retentionDays: GENERATED_RETENTION_DAYS,
+      },
       config: {
         defaultDailyLimit: getDefaultDailyLimit(),
         imageModel: getStandaloneImageModel(),
@@ -741,6 +956,7 @@ export function createRelightAdminRouter(deps = {}) {
         hasApiKey: Boolean(apiKey),
         baseUrl,
         relightUrl: getRelightOrigin(deps.relightOrigin),
+        siteConfig: getRelightSiteConfig(),
       },
       samples: buildSampleSummaryMap(samplesDir),
     })
@@ -907,6 +1123,68 @@ export function createRelightAdminRouter(deps = {}) {
     }
   })
 
+  router.post('/users/:id/topup', requireSameOrigin, requireAdmin, (req, res) => {
+    const targetId = req.params.id
+    const target = db.prepare('select * from relight_users where id = ?').get(targetId)
+    if (!target) {
+      return res.status(404).json({ error: 'User Relight tidak ditemukan.' })
+    }
+
+    if (req.body?.unlimited === true) {
+      db.prepare(`update relight_users set daily_limit = 9999, updated_at = datetime('now') where id = ?`).run(targetId)
+    } else {
+      const amount = Number(req.body?.amount)
+      if (!Number.isInteger(amount) || amount < 1 || amount > 100000) {
+        return res.status(400).json({ error: 'Jumlah top-up kuota harus bilangan bulat 1 s.d. 100000.' })
+      }
+      const currentLimit = Number.isInteger(target.daily_limit) ? target.daily_limit : getDefaultDailyLimit()
+      const nextLimit = Math.min(100000, (currentLimit >= 9999 ? 0 : currentLimit) + amount)
+      db.prepare(`update relight_users set daily_limit = ?, updated_at = datetime('now') where id = ?`).run(
+        nextLimit,
+        targetId
+      )
+    }
+
+    const updated = db.prepare('select * from relight_users where id = ?').get(targetId)
+    res.json({ user: formatRelightUser(updated) })
+  })
+
+  router.post('/users/:id/revoke-sessions', requireSameOrigin, requireAdmin, (req, res) => {
+    const targetId = req.params.id
+    const target = db.prepare('select id from relight_users where id = ?').get(targetId)
+    if (!target) {
+      return res.status(404).json({ error: 'User Relight tidak ditemukan.' })
+    }
+    const deleted = db.prepare('delete from relight_sessions where user_id = ?').run(targetId).changes
+    res.json({ success: true, revokedCount: deleted })
+  })
+
+  router.delete('/users/:id/history', requireSameOrigin, requireAdmin, async (req, res, next) => {
+    try {
+      const targetId = req.params.id
+      const target = db.prepare('select id from relight_users where id = ?').get(targetId)
+      if (!target) {
+        return res.status(404).json({ error: 'User Relight tidak ditemukan.' })
+      }
+      const rows = db
+        .prepare('select before_filename, after_filename from relight_history where user_id = ?')
+        .all(targetId)
+      for (const row of rows) {
+        for (const filename of [row.before_filename, row.after_filename]) {
+          if (filename && path.basename(filename) === filename) {
+            await unlink(path.join(historyDir, filename)).catch((err) => {
+              if (err?.code !== 'ENOENT') throw err
+            })
+          }
+        }
+      }
+      const deletedCount = db.prepare('delete from relight_history where user_id = ?').run(targetId).changes
+      res.json({ success: true, deletedCount })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   router.post('/users/:id/reset-usage', requireSameOrigin, requireAdmin, (req, res) => {
     const targetId = req.params.id
     const target = db.prepare('select * from relight_users where id = ?').get(targetId)
@@ -917,18 +1195,32 @@ export function createRelightAdminRouter(deps = {}) {
     res.json({ user: formatRelightUser(target) })
   })
 
-  router.delete('/users/:id', requireSameOrigin, requireAdmin, (req, res) => {
-    const targetId = req.params.id
-    const target = db.prepare('select id from relight_users where id = ?').get(targetId)
-    if (!target) {
-      return res.status(404).json({ error: 'User Relight tidak ditemukan.' })
+  router.delete('/users/:id', requireSameOrigin, requireAdmin, async (req, res, next) => {
+    try {
+      const targetId = req.params.id
+      const target = db.prepare('select id from relight_users where id = ?').get(targetId)
+      if (!target) {
+        return res.status(404).json({ error: 'User Relight tidak ditemukan.' })
+      }
+      const histRows = db
+        .prepare('select before_filename, after_filename from relight_history where user_id = ?')
+        .all(targetId)
+      for (const row of histRows) {
+        for (const filename of [row.before_filename, row.after_filename]) {
+          if (filename && path.basename(filename) === filename) {
+            await unlink(path.join(historyDir, filename)).catch(() => {})
+          }
+        }
+      }
+      db.prepare('delete from relight_users where id = ?').run(targetId)
+      res.status(204).end()
+    } catch (error) {
+      next(error)
     }
-    db.prepare('delete from relight_users where id = ?').run(targetId)
-    res.status(204).end()
   })
 
   router.post('/config', requireSameOrigin, requireAdmin, (req, res) => {
-    const { defaultDailyLimit, imageModel } = req.body || {}
+    const { defaultDailyLimit, imageModel, siteConfig } = req.body || {}
     if (defaultDailyLimit !== undefined) {
       const parsed = Number(defaultDailyLimit)
       if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100000) {
@@ -939,12 +1231,21 @@ export function createRelightAdminRouter(deps = {}) {
     if (typeof imageModel === 'string') {
       setSetting(RELIGHT_IMAGE_MODEL_KEY, imageModel.trim())
     }
+    let updatedSiteConfig = getRelightSiteConfig()
+    if (siteConfig && typeof siteConfig === 'object' && !Array.isArray(siteConfig)) {
+      try {
+        updatedSiteConfig = updateRelightSiteConfig(siteConfig)
+      } catch (cfgErr) {
+        return res.status(400).json({ error: cfgErr.message || 'Pengaturan web tidak valid.' })
+      }
+    }
     res.json({
       success: true,
       config: {
         defaultDailyLimit: getDefaultDailyLimit(),
         imageModel: getStandaloneImageModel(),
         globalImageModel: getImageModelName(),
+        siteConfig: updatedSiteConfig,
       },
     })
   })

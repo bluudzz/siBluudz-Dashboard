@@ -64,6 +64,7 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
     '/api/admin/relight',
     createRelightAdminRouter({
       samplesDir,
+      historyDir,
       callImageEdit: async ({ prompt }) => {
         imageEditCalls += 1
         capturedPrompt = prompt
@@ -505,6 +506,197 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
     method: 'DELETE',
     headers: { Cookie: 'sibluudz_session=main-admin-tok', Origin: origin },
   })
+
+  // Admin updates siteConfig (maintenanceMode + allow4k=false + branding/support)
+  const siteCfgRes = await fetch(`${origin}/api/admin/relight/config`, {
+    method: 'POST',
+    headers: {
+      Cookie: 'sibluudz_session=main-admin-tok',
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      siteConfig: {
+        studioTitle: 'Studio Cahaya Baru',
+        announcement: 'Promo pekan ini',
+        supportUrl: 'https://wa.me/628111',
+        allow4k: false,
+        maintenanceMode: true,
+      },
+    }),
+  })
+  assert.equal(siteCfgRes.status, 200)
+  const siteCfgJson = await siteCfgRes.json()
+  assert.equal(siteCfgJson.config.siteConfig.studioTitle, 'Studio Cahaya Baru')
+  assert.equal(siteCfgJson.config.siteConfig.allow4k, false)
+  assert.equal(siteCfgJson.config.siteConfig.maintenanceMode, true)
+
+  const meWithSiteCfg = await fetch(`${origin}/api/relight/auth/me`, {
+    headers: { Cookie: `relight_session=${reloginToken}` },
+  })
+  const meWithSiteCfgJson = await meWithSiteCfg.json()
+  assert.equal(meWithSiteCfgJson.siteConfig.studioTitle, 'Studio Cahaya Baru')
+  assert.equal(meWithSiteCfgJson.siteConfig.announcement, 'Promo pekan ini')
+
+  // Maintenance mode blocks /process with 503
+  const maintProc = await fetch(`${origin}/api/relight/process`, {
+    method: 'POST',
+    headers: {
+      Cookie: `relight_session=${reloginToken}`,
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      sourceImage: sampleDataUri,
+      settings: { preset: 'strobist' },
+    }),
+  })
+  assert.equal(maintProc.status, 503)
+
+  // Disable maintenanceMode, keep allow4k=false -> 4K rejected with 400
+  await fetch(`${origin}/api/admin/relight/config`, {
+    method: 'POST',
+    headers: {
+      Cookie: 'sibluudz_session=main-admin-tok',
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      siteConfig: { maintenanceMode: false, allow4k: false },
+    }),
+  })
+
+  const disallow4kProc = await fetch(`${origin}/api/relight/process`, {
+    method: 'POST',
+    headers: {
+      Cookie: `relight_session=${reloginToken}`,
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      sourceImage: sampleDataUri,
+      settings: { preset: 'strobist' },
+      resolution: '4K',
+    }),
+  })
+  assert.equal(disallow4kProc.status, 400)
+
+  // Admin topup adds +10 quota
+  const topupRes = await fetch(`${origin}/api/admin/relight/users/${createdUser.id}/topup`, {
+    method: 'POST',
+    headers: {
+      Cookie: 'sibluudz_session=main-admin-tok',
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ amount: 10 }),
+  })
+  assert.equal(topupRes.status, 200)
+  const topupJson = await topupRes.json()
+  assert.equal(topupJson.user.dailyLimit, 15)
+  assert.equal(topupJson.user.remaining, 15)
+
+  // User self-service profile update + password change (keeps current session, revokes other session)
+  const secondDeviceLogin = await fetch(`${origin}/api/relight/auth/login`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier: 'klien_satu', password: 'newpass456' }),
+  })
+  const secondDeviceToken = extractCookieValue(secondDeviceLogin, 'relight_session')
+  assert.ok(secondDeviceToken)
+
+  const profilePatch = await fetch(`${origin}/api/relight/account/profile`, {
+    method: 'PATCH',
+    headers: {
+      Cookie: `relight_session=${reloginToken}`,
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'Studio Klien Baru', email: 'baru@studio.test' }),
+  })
+  assert.equal(profilePatch.status, 200)
+  const profilePatchJson = await profilePatch.json()
+  assert.equal(profilePatchJson.user.name, 'Studio Klien Baru')
+  assert.equal(profilePatchJson.user.email, 'baru@studio.test')
+
+  const selfPassRes = await fetch(`${origin}/api/relight/account/password`, {
+    method: 'POST',
+    headers: {
+      Cookie: `relight_session=${reloginToken}`,
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ currentPassword: 'newpass456', newPassword: 'selfpass789' }),
+  })
+  assert.equal(selfPassRes.status, 200)
+
+  // Current session stays valid while second device session is revoked
+  const currentStillValid = await fetch(`${origin}/api/relight/auth/me`, {
+    headers: { Cookie: `relight_session=${reloginToken}` },
+  })
+  assert.equal((await currentStillValid.json()).authenticated, true)
+  const secondRevoked = await fetch(`${origin}/api/relight/auth/me`, {
+    headers: { Cookie: `relight_session=${secondDeviceToken}` },
+  })
+  assert.equal((await secondRevoked.json()).authenticated, false)
+
+  // Disabling allowSelfPasswordChange blocks /account/password with 403
+  await fetch(`${origin}/api/admin/relight/config`, {
+    method: 'POST',
+    headers: {
+      Cookie: 'sibluudz_session=main-admin-tok',
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ siteConfig: { allowSelfPasswordChange: false } }),
+  })
+  const blockedSelfPass = await fetch(`${origin}/api/relight/account/password`, {
+    method: 'POST',
+    headers: {
+      Cookie: `relight_session=${reloginToken}`,
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ currentPassword: 'selfpass789', newPassword: 'another789' }),
+  })
+  assert.equal(blockedSelfPass.status, 403)
+
+  // Admin clear user history removes files/rows without resetting usage logs, and revoke-sessions works
+  const procForAdminClear = await fetch(`${origin}/api/relight/process`, {
+    method: 'POST',
+    headers: {
+      Cookie: `relight_session=${reloginToken}`,
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      sourceImage: sampleDataUri,
+      settings: { preset: 'film_flash', pattern: 'blinds' },
+      resolution: '2K',
+    }),
+  })
+  assert.equal(procForAdminClear.status, 200)
+  const procForAdminClearJson = await procForAdminClear.json()
+  const adminHistId = procForAdminClearJson.historyItem.id as string
+  assert.equal(existsSync(join(historyDir, `${adminHistId}-after.png`)), true)
+
+  const adminClearHist = await fetch(`${origin}/api/admin/relight/users/${createdUser.id}/history`, {
+    method: 'DELETE',
+    headers: { Cookie: 'sibluudz_session=main-admin-tok', Origin: origin },
+  })
+  assert.equal(adminClearHist.status, 200)
+  assert.equal(existsSync(join(historyDir, `${adminHistId}-after.png`)), false)
+  const usageStillCounted = db
+    .prepare('select count(*) as cnt from relight_usage_logs where user_id = ?')
+    .get(createdUser.id) as { cnt: number }
+  assert.equal(usageStillCounted.cnt, 1)
+
+  const adminRevokeRes = await fetch(`${origin}/api/admin/relight/users/${createdUser.id}/revoke-sessions`, {
+    method: 'POST',
+    headers: { Cookie: 'sibluudz_session=main-admin-tok', Origin: origin },
+  })
+  assert.equal(adminRevokeRes.status, 200)
+  assert.equal((await adminRevokeRes.json()).revokedCount >= 1, true)
 
   const delUser = await fetch(`${origin}/api/admin/relight/users/${createdUser.id}`, {
     method: 'DELETE',

@@ -8,6 +8,7 @@ import {
   Download,
   Mail,
   Workflow,
+  Sun,
 } from 'lucide-react'
 
 interface NavItem {
@@ -82,6 +83,14 @@ export const navigationSections: NavSection[] = [
         icon: Mail,
         badge: 'IMAP',
         description: 'Kelola akun email dan baca inbox melalui IMAP TLS',
+      },
+      {
+        title: 'Relight Studio',
+        id: 'relight-admin',
+        icon: Sun,
+        badge: 'Web',
+        description: 'Kelola akun klien, kuota, tampilan & sample relight.sibluudz.my.id',
+        adminOnly: true,
       },
     ],
   },

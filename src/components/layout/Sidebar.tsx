@@ -105,7 +105,9 @@ export function Sidebar({
               )}
 
               <div className="space-y-1">
-                {section.items.map((item) => {
+                {section.items
+                  .filter((item) => !item.adminOnly || profile.role === 'admin')
+                  .map((item) => {
                   const Icon = item.icon
                   const isActive = activeTab === item.id
                   const isLockedLocalOnly = item.id === 'automation' && !isLocalHost

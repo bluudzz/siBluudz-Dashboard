@@ -1,20 +1,18 @@
 import * as React from 'react'
 import {
   AlertTriangle,
-  ArrowLeft,
   ArrowLeftRight,
-  ChevronDown,
-  ChevronUp,
+  Clock,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
-  History,
   ImagePlus,
+  LayoutGrid,
   Loader2,
-  LogOut,
+  Moon,
   Share2,
   SlidersHorizontal,
-  Sparkles,
   Sun,
   User,
   X,
@@ -30,23 +28,14 @@ import {
   prepareSyncRelightExport,
 } from '@/features/ai-generator/relight-export'
 import { BeforeAfterSlider } from './BeforeAfterSlider'
+import {
+  RelightAccountView,
+  type RelightAccountUser,
+  type RelightSiteConfig,
+} from './RelightAccountView'
 import { RelightHistoryView, type RelightHistoryItem } from './RelightHistoryView'
 import { getPresetDefaultSamples, resolvePresetSamples } from './relight-sample-art'
 import './relight-app.css'
-
-interface RelightUser {
-  id: string
-  username: string
-  email: string
-  name: string
-  isActive: boolean
-  dailyLimit: number
-  quotaLimit?: number
-  usageToday: number
-  usageTotal?: number
-  remaining: number
-  isUnlimited: boolean
-}
 
 interface PresetShowcase {
   id: string
@@ -71,8 +60,44 @@ interface RelightOutput {
   warning?: string
 }
 
-type Stage = 'picker' | 'editor' | 'history'
+type Stage = 'picker' | 'editor' | 'history' | 'account'
+type ControlDeckTab = 'main' | 'detail' | 'notes'
 type ResolutionChoice = 'auto' | Exclude<RelightResolution, '1K'>
+
+const ALL_RESOLUTIONS: { id: ResolutionChoice; label: string }[] = [
+  { id: 'auto', label: 'Otomatis' },
+  { id: '2K', label: '2K' },
+  { id: '4K', label: '4K' },
+]
+
+const DEFAULT_SITE_CONFIG: RelightSiteConfig = {
+  studioTitle: 'Relight Studio',
+  studioSubtitle: 'by siBluudz',
+  loginHeadline: 'Pencahayaan studio presisi untuk potret dan produk',
+  announcement: '',
+  supportUrl: '',
+  supportLabel: 'Hubungi Admin',
+  defaultResolution: 'auto',
+  allow4k: true,
+  allowSelfPasswordChange: true,
+  maintenanceMode: false,
+}
+
+const THEME_STORAGE_KEY = 'relight-studio-theme'
+const MIN_ZOOM = 1
+const MAX_ZOOM = 8
+const ZOOM_STEP = 1.25
+
+function RelightLogoMark() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="2.5" y="2.5" width="19" height="19" rx="5" stroke="currentColor" strokeWidth="1.75" />
+      <circle cx="10.5" cy="13.5" r="4" stroke="currentColor" strokeWidth="1.75" />
+      <path d="M14.5 9.5L19 5" stroke="var(--rs-accent)" strokeWidth="2.1" strokeLinecap="round" />
+      <circle cx="18.5" cy="5.5" r="1.4" fill="var(--rs-accent)" />
+    </svg>
+  )
+}
 
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -88,16 +113,6 @@ function blobToDataUrl(blob: Blob): Promise<string> {
     reader.readAsDataURL(blob)
   })
 }
-
-const RESOLUTIONS: { id: ResolutionChoice; label: string }[] = [
-  { id: 'auto', label: 'Otomatis' },
-  { id: '2K', label: '2K' },
-  { id: '4K', label: '4K' },
-]
-
-const MIN_ZOOM = 1
-const MAX_ZOOM = 8
-const ZOOM_STEP = 1.25
 
 function getRenderedImageSize(
   viewportWidth: number,
@@ -132,9 +147,15 @@ function getViewportMetrics(el: HTMLElement | null) {
 }
 
 export function RelightStandaloneApp() {
+  const [theme, setTheme] = React.useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'light'
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light'
+  })
+
   const [authChecking, setAuthChecking] = React.useState(true)
-  const [user, setUser] = React.useState<RelightUser | null>(null)
+  const [user, setUser] = React.useState<RelightAccountUser | null>(null)
   const [configured, setConfigured] = React.useState(true)
+  const [siteConfig, setSiteConfig] = React.useState<RelightSiteConfig>({ ...DEFAULT_SITE_CONFIG })
   const [presets, setPresets] = React.useState<PresetShowcase[]>([])
   const [heroSample, setHeroSample] = React.useState<{
     label: string
@@ -149,12 +170,13 @@ export function RelightStandaloneApp() {
   const [loginBusy, setLoginBusy] = React.useState(false)
   const [loginError, setLoginError] = React.useState('')
 
-  // Workflow stages
+  // Workspace stages & controls
   const [stage, setStage] = React.useState<Stage>('picker')
+  const [deckTab, setDeckTab] = React.useState<ControlDeckTab>('main')
   const [settings, setSettings] = React.useState<RelightSettings>({ ...defaultRelightSettings })
   const [resolution, setResolution] = React.useState<ResolutionChoice>('auto')
+  const [userTouchedResolution, setUserTouchedResolution] = React.useState(false)
   const [instructions, setInstructions] = React.useState('')
-  const [advancedOpen, setAdvancedOpen] = React.useState(false)
 
   // Editor & photo state
   const [source, setSource] = React.useState<SourcePhoto | null>(null)
@@ -187,6 +209,7 @@ export function RelightStandaloneApp() {
   const [downloadingHistoryId, setDownloadingHistoryId] = React.useState<string | null>(null)
 
   const fileInputRef = React.useRef<HTMLInputElement>(null)
+  const quickUploadInputRef = React.useRef<HTMLInputElement>(null)
   const viewportRef = React.useRef<HTMLElement>(null)
   const comparisonRef = React.useRef<HTMLDivElement>(null)
   const dividerDragRef = React.useRef<number | null>(null)
@@ -197,6 +220,39 @@ export function RelightStandaloneApp() {
     startX: number
     startY: number
   } | null>(null)
+
+  const handleChangeTheme = React.useCallback((nextTheme: 'light' | 'dark') => {
+    setTheme(nextTheme)
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme)
+    } catch {
+      // ignore storage errors in private mode
+    }
+  }, [])
+
+  React.useEffect(() => {
+    const titleParts = [siteConfig.studioTitle, siteConfig.studioSubtitle].filter(Boolean)
+    document.title = titleParts.join(' ') || 'Relight Studio'
+  }, [siteConfig.studioSubtitle, siteConfig.studioTitle])
+
+  const applyIncomingSiteConfig = React.useCallback(
+    (incoming?: Partial<RelightSiteConfig>) => {
+      if (!incoming) return
+      const merged: RelightSiteConfig = {
+        ...DEFAULT_SITE_CONFIG,
+        ...incoming,
+      }
+      setSiteConfig(merged)
+      setResolution((prev) => {
+        if (!merged.allow4k && prev === '4K') return '2K'
+        if (!userTouchedResolution) {
+          return merged.defaultResolution
+        }
+        return prev
+      })
+    },
+    [userTouchedResolution]
+  )
 
   const resetView = React.useCallback(() => {
     panStartRef.current = null
@@ -209,11 +265,9 @@ export function RelightStandaloneApp() {
     const width = metrics?.rendered.width ?? 0
     const height = metrics?.rendered.height ?? 0
     setView((prev) => {
-      const nextZoom = Math.min(
-        MAX_ZOOM,
-        Math.max(MIN_ZOOM, direction > 0 ? prev.zoom * ZOOM_STEP : prev.zoom / ZOOM_STEP)
-      )
-      if (nextZoom < 1.02 && direction < 0) return { zoom: 1, x: 0, y: 0 }
+      const nextZoom =
+        direction > 0 ? Math.min(MAX_ZOOM, prev.zoom * ZOOM_STEP) : Math.max(MIN_ZOOM, prev.zoom / ZOOM_STEP)
+      if (nextZoom <= 1.02) return { zoom: 1, x: 0, y: 0 }
       const ratio = nextZoom / prev.zoom
       const clamped = clampPan(prev.x * ratio, prev.y * ratio, nextZoom, width, height)
       return { zoom: nextZoom, ...clamped }
@@ -221,10 +275,12 @@ export function RelightStandaloneApp() {
   }, [])
 
   const updateCompareFromClientX = React.useCallback((clientX: number) => {
-    const rect = comparisonRef.current?.getBoundingClientRect()
-    if (!rect || rect.width <= 0) return
-    const pct = Math.round(Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100)))
-    setComparePos(pct)
+    const el = comparisonRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const pct = ((clientX - rect.left) / rect.width) * 100
+    setComparePos(Math.min(100, Math.max(0, Math.round(pct * 10) / 10)))
   }, [])
 
   const handleCanvasImageLoad = React.useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
@@ -279,12 +335,14 @@ export function RelightStandaloneApp() {
     const data = (await res.json()) as {
       configured?: boolean
       presets?: PresetShowcase[]
-      user?: RelightUser
+      user?: RelightAccountUser
+      siteConfig?: Partial<RelightSiteConfig>
     }
     setConfigured(data.configured !== false)
     if (Array.isArray(data.presets)) setPresets(data.presets)
     if (data.user) setUser(data.user)
-  }, [])
+    if (data.siteConfig) applyIncomingSiteConfig(data.siteConfig)
+  }, [applyIncomingSiteConfig])
 
   const syncUserSession = React.useCallback(async () => {
     try {
@@ -295,11 +353,15 @@ export function RelightStandaloneApp() {
       if (!res.ok) return
       const data = (await res.json()) as {
         authenticated?: boolean
-        user?: RelightUser
+        user?: RelightAccountUser
         heroSample?: { label: string; beforeUrl: string; afterUrl: string } | null
+        siteConfig?: Partial<RelightSiteConfig>
       }
       if (data?.heroSample !== undefined) {
         setHeroSample(data.heroSample ?? null)
+      }
+      if (data?.siteConfig) {
+        applyIncomingSiteConfig(data.siteConfig)
       }
       if (data?.authenticated && data.user) {
         setUser(data.user)
@@ -309,7 +371,7 @@ export function RelightStandaloneApp() {
     } catch {
       // ignore transient network errors during background quota sync
     }
-  }, [])
+  }, [applyIncomingSiteConfig])
 
   React.useEffect(() => {
     let active = true
@@ -318,11 +380,13 @@ export function RelightStandaloneApp() {
       .then(
         async (data: {
           authenticated?: boolean
-          user?: RelightUser
+          user?: RelightAccountUser
           heroSample?: { label: string; beforeUrl: string; afterUrl: string } | null
+          siteConfig?: Partial<RelightSiteConfig>
         }) => {
           if (!active) return
           setHeroSample(data?.heroSample ?? null)
+          if (data?.siteConfig) applyIncomingSiteConfig(data.siteConfig)
           if (data?.authenticated && data.user) {
             setUser(data.user)
             await Promise.all([loadWorkspace(), loadHistory()])
@@ -340,7 +404,7 @@ export function RelightStandaloneApp() {
     return () => {
       active = false
     }
-  }, [loadHistory, loadWorkspace])
+  }, [applyIncomingSiteConfig, loadHistory, loadWorkspace])
 
   const isLoggedIn = Boolean(user)
 
@@ -504,7 +568,7 @@ export function RelightStandaloneApp() {
         const beforePromise = item.beforeUrl ? fetch(item.beforeUrl, { credentials: 'same-origin' }) : Promise.resolve(null)
         const [afterRes, beforeRes] = await Promise.all([afterPromise, beforePromise])
         if (!afterRes.ok) {
-          throw new Error('Foto hasil tidak lagi tersedia atau sudah melewati batas 14 hari.')
+          throw new Error('Foto hasil tidak lagi tersedia atau sudah melewati masa simpan 14 hari.')
         }
         const afterDataUrl = await blobToDataUrl(await afterRes.blob())
         let beforeDataUrl = afterDataUrl
@@ -522,7 +586,13 @@ export function RelightStandaloneApp() {
           preset: item.preset || defaultRelightSettings.preset,
         })
         setInstructions(item.instructions || '')
-        setResolution(item.resolution === '2K' || item.resolution === '4K' ? item.resolution : 'auto')
+        setResolution(
+          item.resolution === '4K' && siteConfig.allow4k
+            ? '4K'
+            : item.resolution === '2K'
+              ? '2K'
+              : 'auto'
+        )
         setSource(nextSource)
         setResult({
           image: afterDataUrl,
@@ -537,12 +607,12 @@ export function RelightStandaloneApp() {
         resetView()
         setStage('editor')
       } catch (err) {
-        setHistoryError(err instanceof Error ? err.message : 'Gagal membuka riwayat ke editor.')
+        setHistoryError(err instanceof Error ? err.message : 'Gagal membuka riwayat ke Studio.')
       } finally {
         setOpeningHistoryId(null)
       }
     },
-    [openingHistoryId, resetView]
+    [openingHistoryId, resetView, siteConfig.allow4k]
   )
 
   const handleDownloadHistoryItem = React.useCallback(
@@ -553,7 +623,7 @@ export function RelightStandaloneApp() {
       try {
         const res = await fetch(item.afterUrl, { credentials: 'same-origin' })
         if (!res.ok) {
-          throw new Error('Foto tidak lagi tersedia atau sudah melewati batas 14 hari.')
+          throw new Error('Foto tidak lagi tersedia atau sudah melewati masa simpan 14 hari.')
         }
         const blob = await res.blob()
         const safeName = (item.sourceName || 'relight-photo').replace(/\.[^.]+$/, '')
@@ -625,14 +695,16 @@ export function RelightStandaloneApp() {
     setStage('editor')
   }
 
-  const handlePhotoFile = (file: File | undefined) => {
+  const handlePhotoFile = (file: File | undefined, switchToEditor = false) => {
     if (!file) return
     if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
       setEditorError('Format foto harus PNG, JPG, atau WEBP.')
+      if (switchToEditor) setStage('editor')
       return
     }
     if (file.size > 6 * 1024 * 1024) {
       setEditorError('Ukuran foto maksimal 6 MB.')
+      if (switchToEditor) setStage('editor')
       return
     }
     const reader = new FileReader()
@@ -644,9 +716,15 @@ export function RelightStandaloneApp() {
         setIosSheet(null)
         setEditorError('')
         resetView()
+        if (switchToEditor) {
+          setStage('editor')
+        }
       }
     }
-    reader.onerror = () => setEditorError('Gagal membaca berkas foto.')
+    reader.onerror = () => {
+      setEditorError('Gagal membaca berkas foto.')
+      if (switchToEditor) setStage('editor')
+    }
     reader.readAsDataURL(file)
   }
 
@@ -655,6 +733,7 @@ export function RelightStandaloneApp() {
     setProcessing(true)
     setEditorError('')
     try {
+      const effectiveRes = !siteConfig.allow4k && resolution === '4K' ? '2K' : resolution
       const res = await fetch('/api/relight/process', {
         method: 'POST',
         credentials: 'same-origin',
@@ -664,7 +743,7 @@ export function RelightStandaloneApp() {
           sourceName: source.name,
           settings,
           instructions,
-          ...(resolution !== 'auto' ? { resolution } : {}),
+          ...(effectiveRes !== 'auto' ? { resolution: effectiveRes } : {}),
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -796,26 +875,48 @@ export function RelightStandaloneApp() {
 
   if (authChecking) {
     return (
-      <div className="rs-shell">
+      <div className="rs-shell" data-rs-theme={theme}>
         <div className="rs-loading-screen">
-          <Loader2 size={24} className="rs-spin" />
-          <span>Memuat Relight Studio by siBluudz...</span>
+          <Loader2 size={22} className="rs-spin" />
+          <span>Memuat {siteConfig.studioTitle}...</span>
         </div>
       </div>
     )
   }
 
-  // Stage 1: Standalone Login Page
+  // Stage 0: Standalone Login Screen
   if (!user) {
     const fallbackHero = getPresetDefaultSamples('strobist')
     const heroPreview = heroSample
       ? { beforeUrl: heroSample.beforeUrl, afterUrl: heroSample.afterUrl, label: heroSample.label }
-      : { beforeUrl: fallbackHero.beforeUrl, afterUrl: fallbackHero.afterUrl, label: 'Strobist' }
+      : { beforeUrl: fallbackHero.beforeUrl, afterUrl: fallbackHero.afterUrl, label: 'Strobist Flash' }
+
     return (
-      <div className="rs-shell">
+      <div className="rs-shell" data-rs-theme={theme}>
         <div className="rs-login-stage">
           <div className="rs-login-frame">
             <div className="rs-login-showcase">
+              <div className="rs-login-showcase-top">
+                <div className="rs-brand is-light-on-dark">
+                  <span className="rs-brand-mark">
+                    <RelightLogoMark />
+                  </span>
+                  <div className="rs-brand-text">
+                    <strong>{siteConfig.studioTitle}</strong>
+                    {siteConfig.studioSubtitle && <span>{siteConfig.studioSubtitle}</span>}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="rs-icon-btn is-on-dark"
+                  aria-label={theme === 'dark' ? 'Beralih ke mode terang' : 'Beralih ke mode gelap'}
+                  onClick={() => handleChangeTheme(theme === 'dark' ? 'light' : 'dark')}
+                >
+                  {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+                </button>
+              </div>
+
               <div className="rs-login-showcase-preview">
                 <BeforeAfterSlider
                   beforeSrc={heroPreview.beforeUrl}
@@ -824,28 +925,26 @@ export function RelightStandaloneApp() {
                   afterLabel={heroPreview.label}
                 />
               </div>
+
               <div className="rs-login-showcase-caption">
-                <strong>Geser untuk melihat hasil pencahayaan</strong>
+                <strong>Geser garis tengah untuk melihat perbandingan cahaya</strong>
                 <p>
-                  Ubah pencahayaan foto seketika dengan preset Strobist Flash, Direct Flash, Softbox, Backlit Rim, hingga Smart HDR.
+                  Tujuh karakter pencahayaan terarah mulai dari Strobist Flash, Slow Shutter, Smart HDR, Softbox, hingga Backlit Rim.
                 </p>
               </div>
             </div>
 
             <form className="rs-login-form-pane" onSubmit={(e) => void handleLogin(e)}>
               <div className="rs-login-head">
-                <div className="rs-brand">
-                  <span className="rs-brand-mark" aria-hidden="true">
-                    <Sun size={18} />
-                  </span>
-                  <div className="rs-brand-text">
-                    <strong>Relight Studio by siBluudz</strong>
-                    <span>relight.sibluudz.my.id</span>
-                  </div>
-                </div>
-                <h1>Masuk ke Studio</h1>
-                <p>Gunakan akun Relight Studio yang diberikan oleh administrator.</p>
+                <h1>{siteConfig.loginHeadline}</h1>
+                <p>Masuk menggunakan akun {siteConfig.studioTitle} Anda untuk mulai mengatur pencahayaan foto.</p>
               </div>
+
+              {siteConfig.announcement && (
+                <div className="rs-notice-banner" role="status">
+                  <span>{siteConfig.announcement}</span>
+                </div>
+              )}
 
               {loginError && (
                 <div className="rs-alert" role="alert">
@@ -855,31 +954,31 @@ export function RelightStandaloneApp() {
               )}
 
               <div className="rs-field">
-                <label htmlFor="rs-login-identifier">Username atau Email</label>
+                <label htmlFor="rs-id">Username atau Email</label>
                 <input
-                  id="rs-login-identifier"
+                  id="rs-id"
                   type="text"
-                  className="rs-input"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="contoh: klien01"
                   autoComplete="username"
                   required
+                  className="rs-input"
+                  placeholder="Masukkan username atau email"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
                 />
               </div>
 
               <div className="rs-field">
-                <label htmlFor="rs-login-password">Kata Sandi</label>
+                <label htmlFor="rs-pw">Kata Sandi</label>
                 <div className="rs-password-wrap">
                   <input
-                    id="rs-login-password"
+                    id="rs-pw"
                     type={showPassword ? 'text' : 'password'}
-                    className="rs-input"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Masukkan kata sandi"
                     autoComplete="current-password"
                     required
+                    className="rs-input"
+                    placeholder="Masukkan kata sandi"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
                   />
                   <button
                     type="button"
@@ -892,10 +991,19 @@ export function RelightStandaloneApp() {
                 </div>
               </div>
 
-              <button type="submit" className="rs-primary-btn" disabled={loginBusy}>
-                {loginBusy ? <Loader2 size={16} className="rs-spin" /> : <Sparkles size={16} />}
-                <span>{loginBusy ? 'Memeriksa akun...' : 'Masuk ke Studio'}</span>
+              <button type="submit" className="rs-primary-btn rs-login-submit" disabled={loginBusy}>
+                {loginBusy && <Loader2 size={16} className="rs-spin" />}
+                <span>{loginBusy ? 'Memverifikasi akun...' : 'Masuk ke Studio'}</span>
               </button>
+
+              {siteConfig.supportUrl && (
+                <div className="rs-login-support">
+                  <span>Belum punya akses atau ingin top-up kuota?</span>
+                  <a href={siteConfig.supportUrl} target="_blank" rel="noreferrer" className="rs-text-link">
+                    {siteConfig.supportLabel || 'Hubungi Admin'}
+                  </a>
+                </div>
+              )}
             </form>
           </div>
         </div>
@@ -918,6 +1026,9 @@ export function RelightStandaloneApp() {
 
   const activePreset = presetList.find((p) => p.id === settings.preset) || presetList[0]
   const quotaDepleted = !user.isUnlimited && user.remaining <= 0
+  const availableResolutions = siteConfig.allow4k
+    ? ALL_RESOLUTIONS
+    : ALL_RESOLUTIONS.filter((opt) => opt.id !== '4K')
 
   const baseRendered = getRenderedImageSize(
     viewportSize.width,
@@ -955,653 +1066,832 @@ export function RelightStandaloneApp() {
     }
   }
 
+  const navDestinations: { id: Stage; label: string; shortLabel: string; badge?: number; icon: React.ReactNode }[] = [
+    { id: 'picker', label: 'Gaya Cahaya', shortLabel: 'Gaya', icon: <LayoutGrid size={17} /> },
+    { id: 'editor', label: 'Studio Editor', shortLabel: 'Studio', icon: <SlidersHorizontal size={17} /> },
+    {
+      id: 'history',
+      label: 'Riwayat',
+      shortLabel: 'Riwayat',
+      badge: historyItems.length > 0 ? historyItems.length : undefined,
+      icon: <Clock size={17} />,
+    },
+    { id: 'account', label: 'Akun', shortLabel: 'Akun', icon: <User size={17} /> },
+  ]
+
   return (
-    <div className="rs-shell">
-      <header className="rs-header">
-        <div className="rs-header-inner">
-          <div className="rs-brand">
-            <span className="rs-brand-mark" aria-hidden="true">
-              <Sun size={18} />
+    <div className="rs-shell" data-rs-theme={theme} data-stage={stage}>
+      {/* Framed-Sheet Top Chrome */}
+      <header className="rs-topbar">
+        <div className="rs-topbar-inner">
+          <button
+            type="button"
+            className="rs-brand rs-brand-btn"
+            onClick={() => !processing && setStage('picker')}
+          >
+            <span className="rs-brand-mark">
+              <RelightLogoMark />
             </span>
             <div className="rs-brand-text">
-              <strong>Relight Studio by siBluudz</strong>
-              <span>AI Photo Lighting</span>
+              <strong>{siteConfig.studioTitle}</strong>
+              {siteConfig.studioSubtitle && <span>{siteConfig.studioSubtitle}</span>}
             </div>
-          </div>
+          </button>
 
-          <div className="rs-header-actions">
-            <span className={`rs-quota-pill${quotaDepleted ? ' is-empty' : ''}`}>
-              <Sparkles size={13} />
-              {user.isUnlimited ? (
-                <>
-                  <span className="rs-quota-long">Kuota Unlimited</span>
-                  <span className="rs-quota-short">Unlimited</span>
-                </>
-              ) : (
-                <>
-                  <span className="rs-quota-long">
-                    Sisa Kuota {user.remaining}/{user.dailyLimit}
-                  </span>
-                  <span className="rs-quota-short">
-                    {user.remaining}/{user.dailyLimit}
-                  </span>
-                </>
-              )}
-            </span>
+          {/* Desktop Navigation Tabs (Underline Move) */}
+          <nav className="rs-desktop-tabs" aria-label="Navigasi utama Relight Studio">
+            {navDestinations.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                disabled={processing && stage !== item.id}
+                className={`rs-desktop-tab${stage === item.id ? ' is-active' : ''}`}
+                onClick={() => {
+                  setStage(item.id)
+                  if (item.id === 'history') void loadHistory(true)
+                }}
+              >
+                <span>{item.label}</span>
+                {item.badge !== undefined && <span className="rs-tab-count rs-num">{item.badge}</span>}
+              </button>
+            ))}
+          </nav>
 
+          <div className="rs-topbar-right">
             <button
               type="button"
-              className={`rs-ghost-btn rs-history-btn${stage === 'history' ? ' is-active' : ''}`}
-              aria-label="Riwayat Relight"
-              aria-pressed={stage === 'history'}
-              disabled={processing}
-              onClick={() => {
-                if (stage === 'history') {
-                  setStage('picker')
-                } else {
-                  setStage('history')
-                  void loadHistory()
-                }
-              }}
+              className={`rs-quota-chip rs-num${quotaDepleted ? ' is-empty' : ''}`}
+              onClick={() => !processing && setStage('account')}
+              title="Lihat detail saldo kuota dan akun"
             >
-              <History size={14} />
-              <span className="rs-history-btn-label">Riwayat</span>
-              {historyItems.length > 0 && (
-                <span className="rs-history-count">{historyItems.length}</span>
+              <span className="rs-quota-dot" aria-hidden="true" />
+              {user.isUnlimited ? (
+                <span>Unlimited</span>
+              ) : (
+                <>
+                  <span className="rs-quota-desktop">Kuota {user.remaining}/{user.dailyLimit}</span>
+                  <span className="rs-quota-mobile">{user.remaining}/{user.dailyLimit}</span>
+                </>
               )}
             </button>
 
-            <span className="rs-user-chip">
-              <User size={13} />
-              <span>{user.name || user.username}</span>
-            </span>
-
             <button
               type="button"
-              className="rs-ghost-btn"
-              aria-label="Keluar"
-              onClick={() => void handleLogout()}
+              className="rs-icon-btn"
+              aria-label={theme === 'dark' ? 'Mode Terang Studio' : 'Mode Gelap Darkroom'}
+              title={theme === 'dark' ? 'Mode Terang Studio' : 'Mode Gelap Darkroom'}
+              onClick={() => handleChangeTheme(theme === 'dark' ? 'light' : 'dark')}
             >
-              <LogOut size={14} />
-              <span className="rs-logout-label">Keluar</span>
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             </button>
           </div>
         </div>
       </header>
 
-      <main className="rs-main">
-        {!configured && (
-          <div className="rs-alert is-warn" role="alert" style={{ marginBottom: 18 }}>
-            <AlertTriangle size={16} />
-            <span>Mesin AI 9router belum dikonfigurasi oleh admin. Hubungi administrator untuk mengaktifkan proses edit.</span>
-          </div>
-        )}
-
-        {/* Stage: History View (14-day retention) */}
-        {stage === 'history' && (
-          <RelightHistoryView
-            items={historyItems}
-            loading={historyLoading}
-            error={historyError}
-            retentionDays={historyRetentionDays}
-            deletingId={deletingHistoryId}
-            openingId={openingHistoryId}
-            downloadingId={downloadingHistoryId}
-            onRefresh={() => void loadHistory()}
-            onBackToStudio={() => setStage('picker')}
-            onOpenInEditor={(item) => void handleOpenHistoryInEditor(item)}
-            onDownload={(item) => void handleDownloadHistoryItem(item)}
-            onDelete={(id) => void handleDeleteHistoryItem(id)}
-          />
-        )}
-
-        {/* Stage 2: Feature Selection Gallery with Before/After Slider */}
-        {stage === 'picker' && (
-          <>
-            <div className="rs-stage-intro">
-              <span className="rs-eyebrow">Langkah 1 dari 2 · Pilih Gaya Pencahayaan</span>
-              <h1>Pilih Efek Relight Foto</h1>
-              <p>
-                Geser foto Before / After di tiap kartu untuk melihat karakter cahaya, lalu klik fitur yang ingin digunakan.
-              </p>
+      {/* Main White / Darkroom Framed Sheet */}
+      <div className="rs-sheet-wrap">
+        <main className="rs-sheet">
+          {siteConfig.announcement && (
+            <div className="rs-notice-banner" role="status">
+              <span>{siteConfig.announcement}</span>
+              {siteConfig.supportUrl && (
+                <a href={siteConfig.supportUrl} target="_blank" rel="noreferrer" className="rs-text-link">
+                  {siteConfig.supportLabel || 'Info Selengkapnya'}
+                </a>
+              )}
             </div>
+          )}
 
-            <section className="rs-preset-grid" aria-label="Pilihan efek Relight">
-              {presetList.map((preset) => {
-                const samples = resolvePresetSamples(preset)
-                return (
-                  <article key={preset.id} className="rs-preset-card">
-                    <div className="rs-preset-media">
-                      <BeforeAfterSlider
-                        beforeSrc={samples.beforeUrl}
-                        afterSrc={samples.afterUrl}
-                        beforeLabel="Before"
-                        afterLabel="After"
-                        interactiveCard
-                        ariaLabel={`Contoh Before After ${preset.label}`}
-                      />
-                      {(preset.hasCustomBefore || preset.hasCustomAfter) && (
-                        <span className="rs-preset-badge">Sample Studio</span>
-                      )}
-                    </div>
-                    <div className="rs-preset-body">
-                      <div className="rs-preset-copy">
-                        <h2>{preset.label}</h2>
-                        <p>{preset.description}</p>
-                      </div>
-                      <button
-                        type="button"
-                        className="rs-preset-cta"
-                        onClick={() => handleChoosePreset(preset.id)}
-                      >
-                        <Sparkles size={14} />
-                        <span>Gunakan {preset.label}</span>
-                      </button>
-                    </div>
-                  </article>
-                )
-              })}
-            </section>
-          </>
-        )}
-
-        {/* Stage 3: Photo Editor & Processing */}
-        {stage === 'editor' && (
-          <>
-            <div className="rs-editor-topbar">
-              <button
-                type="button"
-                className="rs-ghost-btn"
-                onClick={() => setStage('picker')}
-                disabled={processing}
-              >
-                <ArrowLeft size={15} />
-                <span>Pilih Fitur Lain</span>
-              </button>
-
-              <span className="rs-active-badge">
-                <Sun size={14} />
-                <span>Fitur aktif: {activePreset.label}</span>
+          {siteConfig.maintenanceMode && (
+            <div className="rs-alert is-warn" role="alert">
+              <AlertTriangle size={16} />
+              <span>
+                Studio sedang dalam pemeliharaan sementara. Anda tetap dapat melihat dan mengunduh foto di halaman Riwayat.
               </span>
             </div>
+          )}
 
-            <div className="rs-preset-strip" role="tablist" aria-label="Ganti cepat fitur relight">
-              {presetList.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={settings.preset === preset.id}
-                  className={`rs-preset-pill${settings.preset === preset.id ? ' is-active' : ''}`}
-                  disabled={processing}
-                  onClick={() => setSettings((prev) => ({ ...prev, preset: preset.id }))}
-                >
-                  {preset.label}
-                </button>
-              ))}
+          {!configured && (
+            <div className="rs-alert is-warn" role="alert">
+              <AlertTriangle size={16} />
+              <span>Layanan pemrosesan gambar belum diaktifkan oleh administrator.</span>
             </div>
+          )}
 
-            {editorError && (
-              <div className="rs-alert" role="alert" style={{ marginBottom: 16 }}>
-                <AlertTriangle size={16} />
-                <span>{editorError}</span>
-              </div>
-            )}
+          {/* Stage: Gaya Cahaya (Preset Picker + Quick Upload) */}
+          {stage === 'picker' && (
+            <section className="rs-picker-stage" aria-label="Galeri Gaya Pencahayaan">
+              <input
+                ref={quickUploadInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange={(e) => {
+                  handlePhotoFile(e.target.files?.[0], true)
+                  e.currentTarget.value = ''
+                }}
+              />
 
-            <div className="rs-editor-grid">
-              {/* Left: Photo Canvas / Before-After Result */}
-              <div className="rs-canvas-card">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  hidden
-                  onChange={(e) => {
-                    handlePhotoFile(e.target.files?.[0])
-                    e.currentTarget.value = ''
-                  }}
-                />
+              <div className="rs-picker-hero-bar">
+                <div className="rs-picker-hero-copy">
+                  <h1>Pilih Karakter Pencahayaan</h1>
+                  <p>
+                    Geser contoh Before / After di bawah untuk memilih karakter lampu, atau langsung unggah foto Anda ke Studio.
+                  </p>
+                </div>
 
-                {!source ? (
-                  <div
-                    className={`rs-dropzone${draggingFile ? ' is-dragging' : ''}`}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => fileInputRef.current?.click()}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        fileInputRef.current?.click()
-                      }
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault()
-                      setDraggingFile(true)
-                    }}
-                    onDragLeave={() => setDraggingFile(false)}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      setDraggingFile(false)
-                      handlePhotoFile(e.dataTransfer.files?.[0])
-                    }}
+                <div className="rs-picker-hero-actions">
+                  <button
+                    type="button"
+                    className="rs-primary-btn"
+                    onClick={() => quickUploadInputRef.current?.click()}
                   >
-                    <div className="rs-dropzone-icon">
-                      <ImagePlus size={24} />
-                    </div>
-                    <strong>Pilih atau seret foto ke sini</strong>
-                    <span>Mendukung JPG, PNG, atau WEBP maksimal 6 MB.</span>
-                  </div>
-                ) : (
-                  <>
-                    <div className="rs-zoom-toolbar">
-                      <span className="rs-zoom-hint">
-                        {isTransformed
-                          ? 'Geser foto · klik ganda untuk reset'
-                          : 'Scroll untuk zoom · tarik pemisah di tengah'}
-                      </span>
-                      <div className="rs-zoom-controls" role="group" aria-label="Kontrol zoom foto">
+                    <ImagePlus size={16} />
+                    <span>Unggah Foto Langsung</span>
+                  </button>
+                  {source && (
+                    <button
+                      type="button"
+                      className="rs-secondary-btn"
+                      onClick={() => setStage('editor')}
+                    >
+                      <span>Lanjutkan Foto Aktif</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="rs-preset-grid">
+                {presetList.map((preset) => {
+                  const samples = resolvePresetSamples(preset)
+                  const isCurrent = settings.preset === preset.id
+                  return (
+                    <article
+                      key={preset.id}
+                      className={`rs-preset-card${isCurrent ? ' is-selected' : ''}`}
+                    >
+                      <div className="rs-preset-media">
+                        <BeforeAfterSlider
+                          beforeSrc={samples.beforeUrl}
+                          afterSrc={samples.afterUrl}
+                          beforeLabel="Asli"
+                          afterLabel={preset.label}
+                          interactiveCard
+                          ariaLabel={`Contoh Before After ${preset.label}`}
+                        />
+                      </div>
+                      <div className="rs-preset-body">
+                        <div className="rs-preset-copy">
+                          <div className="rs-preset-title-row">
+                            <h2>{preset.label}</h2>
+                            {(preset.hasCustomBefore || preset.hasCustomAfter) && (
+                              <span className="rs-sample-pill">Sample Asli</span>
+                            )}
+                          </div>
+                          <p>{preset.description}</p>
+                        </div>
                         <button
                           type="button"
-                          className="rs-zoom-btn"
-                          aria-label="Perkecil zoom"
-                          disabled={view.zoom <= MIN_ZOOM}
-                          onClick={() => stepZoom(-1)}
+                          className={isCurrent ? 'rs-primary-btn rs-preset-cta-btn' : 'rs-secondary-btn rs-preset-cta-btn'}
+                          onClick={() => handleChoosePreset(preset.id)}
                         >
-                          <ZoomOut size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="rs-zoom-reset"
-                          title="Reset zoom ke 100%"
-                          onClick={() => resetView()}
-                        >
-                          {Math.round(view.zoom * 100)}%
-                        </button>
-                        <button
-                          type="button"
-                          className="rs-zoom-btn"
-                          aria-label="Perbesar zoom"
-                          disabled={view.zoom >= MAX_ZOOM}
-                          onClick={() => stepZoom(1)}
-                        >
-                          <ZoomIn size={14} />
+                          <span>Pakai {preset.label}</span>
                         </button>
                       </div>
-                    </div>
+                    </article>
+                  )
+                })}
+              </div>
+            </section>
+          )}
 
-                    <div className="rs-viewer-box">
-                      <figure
-                        ref={viewportRef}
-                        className="rs-zoom-viewport"
-                        data-zoomed={view.zoom > 1}
-                        data-transformed={isTransformed}
-                        data-panning={panning}
-                        onDoubleClick={() => {
-                          if (isTransformed) resetView()
-                        }}
-                        onPointerDown={(event) => {
-                          if (event.pointerType === 'touch' && view.zoom <= 1) return
-                          if (event.button !== 0 && event.button !== 1) return
-                          const targetEl = event.target as HTMLElement | null
-                          if (targetEl?.closest('.rs-zoom-divider')) return
-                          event.preventDefault()
-                          panStartRef.current = {
-                            pointerId: event.pointerId,
-                            clientX: event.clientX,
-                            clientY: event.clientY,
-                            startX: view.x,
-                            startY: view.y,
-                          }
-                          event.currentTarget.setPointerCapture(event.pointerId)
-                          setPanning(true)
-                        }}
-                        onPointerMove={(event) => {
-                          const start = panStartRef.current
-                          if (!start || start.pointerId !== event.pointerId) return
-                          const metrics = getViewportMetrics(event.currentTarget)
-                          const width = metrics?.rendered.width ?? 0
-                          const height = metrics?.rendered.height ?? 0
-                          const dx = event.clientX - start.clientX
-                          const dy = event.clientY - start.clientY
-                          const clamped = clampPan(start.startX + dx, start.startY + dy, view.zoom, width, height)
-                          setView((prev) => ({ ...prev, ...clamped }))
-                        }}
-                        onPointerUp={(event) => {
-                          if (panStartRef.current?.pointerId !== event.pointerId) return
-                          panStartRef.current = null
-                          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                            event.currentTarget.releasePointerCapture(event.pointerId)
-                          }
-                          setPanning(false)
-                        }}
-                        onPointerCancel={(event) => {
-                          if (panStartRef.current?.pointerId !== event.pointerId) return
-                          panStartRef.current = null
-                          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                            event.currentTarget.releasePointerCapture(event.pointerId)
-                          }
-                          setPanning(false)
-                        }}
+          {/* Stage: Studio Editor (Mobile-First Workbench) */}
+          {stage === 'editor' && (
+            <section className="rs-editor-stage" aria-label="Studio Editor Pencahayaan">
+              <div className="rs-editor-head">
+                <div className="rs-editor-title-group">
+                  <h1>{activePreset.label}</h1>
+                  <p>{activePreset.description}</p>
+                </div>
+
+                {source && (
+                  <div className="rs-editor-head-actions">
+                    <button
+                      type="button"
+                      className="rs-secondary-btn"
+                      disabled={processing}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <ImagePlus size={15} />
+                      <span>Ganti Foto</span>
+                    </button>
+                    {result && (
+                      <button
+                        type="button"
+                        className="rs-secondary-btn rs-desktop-only-btn"
+                        disabled={exporting || processing}
+                        onClick={() => void handleDownloadResult()}
                       >
-                        {result ? (
-                          <div ref={comparisonRef} className="rs-zoom-comparison">
-                            {/* Kanan: Hasil Relight (terlihat di kanan garis pembatas) */}
-                            <div className="rs-zoom-stage" style={zoomStyle}>
-                              <img
-                                src={result.source.data}
-                                alt="Foto dasar pembanding"
-                                decoding="sync"
-                                draggable={false}
-                                onLoad={handleCanvasImageLoad}
-                              />
-                              <img
-                                className="rs-zoom-blended"
-                                src={result.image}
-                                alt={`Hasil ${activePreset.label}`}
-                                style={{ opacity: strength / 100 }}
-                                decoding="sync"
-                                draggable={false}
-                              />
-                            </div>
+                        {exporting ? <Loader2 size={15} className="rs-spin" /> : <Download size={15} />}
+                        <span>{exporting ? 'Menyiapkan...' : 'Unduh Hasil'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
 
-                            {/* Kiri: Foto Asli (dibatasi sampai garis tengah) */}
-                            <div
-                              className="rs-zoom-original"
-                              style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
-                            >
+              {/* Touch-Scrollable Preset Strip */}
+              <div className="rs-preset-strip" role="tablist" aria-label="Ganti cepat gaya pencahayaan">
+                {presetList.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={settings.preset === preset.id}
+                    className={`rs-preset-pill${settings.preset === preset.id ? ' is-active' : ''}`}
+                    disabled={processing}
+                    onClick={() => setSettings((prev) => ({ ...prev, preset: preset.id }))}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              {editorError && (
+                <div className="rs-alert" role="alert">
+                  <AlertTriangle size={16} />
+                  <span>{editorError}</span>
+                </div>
+              )}
+
+              <div className="rs-editor-grid">
+                {/* Left / Top: Photo Viewport */}
+                <div className="rs-canvas-card">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    onChange={(e) => {
+                      handlePhotoFile(e.target.files?.[0])
+                      e.currentTarget.value = ''
+                    }}
+                  />
+
+                  {!source ? (
+                    <div
+                      className={`rs-dropzone${draggingFile ? ' is-dragging' : ''}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => fileInputRef.current?.click()}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          fileInputRef.current?.click()
+                        }
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault()
+                        setDraggingFile(true)
+                      }}
+                      onDragLeave={() => setDraggingFile(false)}
+                      onDrop={(e) => {
+                        e.preventDefault()
+                        setDraggingFile(false)
+                        handlePhotoFile(e.dataTransfer.files?.[0])
+                      }}
+                    >
+                      <div className="rs-dropzone-icon">
+                        <ImagePlus size={22} />
+                      </div>
+                      <strong>Ketuk untuk memilih foto atau tarik ke area ini</strong>
+                      <span>Mendukung JPG, PNG, atau WEBP hingga 6 MB (resolusi utuh terjaga).</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="rs-zoom-toolbar">
+                        <span className="rs-file-name" title={source.name}>
+                          {source.name}
+                        </span>
+                        <div className="rs-zoom-controls" role="group" aria-label="Kontrol perbesaran">
+                          <button
+                            type="button"
+                            className="rs-zoom-btn"
+                            aria-label="Perkecil tampilan"
+                            disabled={view.zoom <= MIN_ZOOM}
+                            onClick={() => stepZoom(-1)}
+                          >
+                            <ZoomOut size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="rs-zoom-reset rs-num"
+                            title="Kembalikan ukuran 100%"
+                            onClick={() => resetView()}
+                          >
+                            {Math.round(view.zoom * 100)}%
+                          </button>
+                          <button
+                            type="button"
+                            className="rs-zoom-btn"
+                            aria-label="Perbesar tampilan"
+                            disabled={view.zoom >= MAX_ZOOM}
+                            onClick={() => stepZoom(1)}
+                          >
+                            <ZoomIn size={14} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rs-viewer-box">
+                        <figure
+                          ref={viewportRef}
+                          className="rs-zoom-viewport"
+                          data-zoomed={view.zoom > 1}
+                          data-transformed={isTransformed}
+                          data-panning={panning}
+                          onDoubleClick={() => {
+                            if (isTransformed) resetView()
+                          }}
+                          onPointerDown={(event) => {
+                            if (event.pointerType === 'touch' && view.zoom <= 1) return
+                            if (event.button !== 0 && event.button !== 1) return
+                            const targetEl = event.target as HTMLElement | null
+                            if (targetEl?.closest('.rs-zoom-divider')) return
+                            event.preventDefault()
+                            panStartRef.current = {
+                              pointerId: event.pointerId,
+                              clientX: event.clientX,
+                              clientY: event.clientY,
+                              startX: view.x,
+                              startY: view.y,
+                            }
+                            event.currentTarget.setPointerCapture(event.pointerId)
+                            setPanning(true)
+                          }}
+                          onPointerMove={(event) => {
+                            const start = panStartRef.current
+                            if (!start || start.pointerId !== event.pointerId) return
+                            const metrics = getViewportMetrics(event.currentTarget)
+                            const width = metrics?.rendered.width ?? 0
+                            const height = metrics?.rendered.height ?? 0
+                            const dx = event.clientX - start.clientX
+                            const dy = event.clientY - start.clientY
+                            const clamped = clampPan(start.startX + dx, start.startY + dy, view.zoom, width, height)
+                            setView((prev) => ({ ...prev, ...clamped }))
+                          }}
+                          onPointerUp={(event) => {
+                            if (panStartRef.current?.pointerId !== event.pointerId) return
+                            panStartRef.current = null
+                            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                              event.currentTarget.releasePointerCapture(event.pointerId)
+                            }
+                            setPanning(false)
+                          }}
+                          onPointerCancel={(event) => {
+                            if (panStartRef.current?.pointerId !== event.pointerId) return
+                            panStartRef.current = null
+                            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                              event.currentTarget.releasePointerCapture(event.pointerId)
+                            }
+                            setPanning(false)
+                          }}
+                        >
+                          {result ? (
+                            <div ref={comparisonRef} className="rs-zoom-comparison">
                               <div className="rs-zoom-stage" style={zoomStyle}>
                                 <img
                                   src={result.source.data}
-                                  alt="Foto asli"
+                                  alt="Foto dasar pembanding"
+                                  decoding="sync"
+                                  draggable={false}
+                                  onLoad={handleCanvasImageLoad}
+                                />
+                                <img
+                                  className="rs-zoom-blended"
+                                  src={result.image}
+                                  alt={`Hasil ${activePreset.label}`}
+                                  style={{ opacity: strength / 100 }}
                                   decoding="sync"
                                   draggable={false}
                                 />
                               </div>
-                            </div>
 
-                            <span className="rs-compare-tag is-before">Asli</span>
-                            <span className="rs-compare-tag is-after">
-                              {strength < 100 ? `${activePreset.label} (${strength}%)` : activePreset.label}
-                            </span>
+                              <div
+                                className="rs-zoom-original"
+                                style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
+                              >
+                                <div className="rs-zoom-stage" style={zoomStyle}>
+                                  <img
+                                    src={result.source.data}
+                                    alt="Foto asli"
+                                    decoding="sync"
+                                    draggable={false}
+                                  />
+                                </div>
+                              </div>
 
-                            <div
-                              className="rs-zoom-divider"
-                              role="slider"
-                              tabIndex={0}
-                              aria-label="Geser pembatas foto asli dan hasil"
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                              aria-valuenow={comparePos}
-                              style={{ left: `${comparePos}%` }}
-                              onDoubleClick={(event) => event.stopPropagation()}
-                              onPointerDown={(event) => {
-                                if (event.button !== 0) return
-                                event.stopPropagation()
-                                event.preventDefault()
-                                dividerDragRef.current = event.pointerId
-                                event.currentTarget.setPointerCapture(event.pointerId)
-                                updateCompareFromClientX(event.clientX)
-                              }}
-                              onPointerMove={(event) => {
-                                if (dividerDragRef.current !== event.pointerId) return
-                                event.stopPropagation()
-                                updateCompareFromClientX(event.clientX)
-                              }}
-                              onPointerUp={(event) => {
-                                if (dividerDragRef.current !== event.pointerId) return
-                                event.stopPropagation()
-                                dividerDragRef.current = null
-                                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                                  event.currentTarget.releasePointerCapture(event.pointerId)
-                                }
-                              }}
-                              onPointerCancel={(event) => {
-                                if (dividerDragRef.current !== event.pointerId) return
-                                dividerDragRef.current = null
-                                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                                  event.currentTarget.releasePointerCapture(event.pointerId)
-                                }
-                              }}
-                              onKeyDown={(event) => {
-                                const step = event.shiftKey ? 10 : 2
-                                if (event.key === 'ArrowLeft') {
-                                  event.preventDefault()
-                                  setComparePos((prev) => Math.max(0, prev - step))
-                                } else if (event.key === 'ArrowRight') {
-                                  event.preventDefault()
-                                  setComparePos((prev) => Math.min(100, prev + step))
-                                } else if (event.key === 'Home') {
-                                  event.preventDefault()
-                                  setComparePos(0)
-                                } else if (event.key === 'End') {
-                                  event.preventDefault()
-                                  setComparePos(100)
-                                }
-                              }}
-                            >
-                              <span aria-hidden="true">
-                                <ArrowLeftRight size={15} />
+                              <span className="rs-compare-tag is-before">Asli</span>
+                              <span className="rs-compare-tag is-after rs-num">
+                                {strength < 100 ? `${activePreset.label} ${strength}%` : activePreset.label}
                               </span>
+
+                              <div
+                                className="rs-zoom-divider"
+                                role="slider"
+                                tabIndex={0}
+                                aria-label="Geser pembatas foto asli dan hasil"
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={comparePos}
+                                style={{ left: `${comparePos}%` }}
+                                onDoubleClick={(event) => event.stopPropagation()}
+                                onPointerDown={(event) => {
+                                  if (event.button !== 0) return
+                                  event.stopPropagation()
+                                  event.preventDefault()
+                                  dividerDragRef.current = event.pointerId
+                                  event.currentTarget.setPointerCapture(event.pointerId)
+                                  updateCompareFromClientX(event.clientX)
+                                }}
+                                onPointerMove={(event) => {
+                                  if (dividerDragRef.current !== event.pointerId) return
+                                  event.stopPropagation()
+                                  updateCompareFromClientX(event.clientX)
+                                }}
+                                onPointerUp={(event) => {
+                                  if (dividerDragRef.current !== event.pointerId) return
+                                  event.stopPropagation()
+                                  dividerDragRef.current = null
+                                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                                    event.currentTarget.releasePointerCapture(event.pointerId)
+                                  }
+                                }}
+                                onPointerCancel={(event) => {
+                                  if (dividerDragRef.current !== event.pointerId) return
+                                  dividerDragRef.current = null
+                                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                                    event.currentTarget.releasePointerCapture(event.pointerId)
+                                  }
+                                }}
+                                onKeyDown={(event) => {
+                                  const step = event.shiftKey ? 10 : 2
+                                  if (event.key === 'ArrowLeft') {
+                                    event.preventDefault()
+                                    setComparePos((prev) => Math.max(0, prev - step))
+                                  } else if (event.key === 'ArrowRight') {
+                                    event.preventDefault()
+                                    setComparePos((prev) => Math.min(100, prev + step))
+                                  } else if (event.key === 'Home') {
+                                    event.preventDefault()
+                                    setComparePos(0)
+                                  } else if (event.key === 'End') {
+                                    event.preventDefault()
+                                    setComparePos(100)
+                                  }
+                                }}
+                              >
+                                <span aria-hidden="true">
+                                  <ArrowLeftRight size={15} />
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                        ) : (
-                          <div className="rs-zoom-photo-viewport">
-                            <div className="rs-zoom-stage" style={zoomStyle}>
-                              <img
-                                src={source.data}
-                                alt={source.name}
-                                decoding="sync"
-                                draggable={false}
-                                onLoad={handleCanvasImageLoad}
-                              />
+                          ) : (
+                            <div className="rs-zoom-photo-viewport">
+                              <div className="rs-zoom-stage" style={zoomStyle}>
+                                <img
+                                  src={source.data}
+                                  alt={source.name}
+                                  decoding="sync"
+                                  draggable={false}
+                                  onLoad={handleCanvasImageLoad}
+                                />
+                              </div>
                             </div>
+                          )}
+                        </figure>
+
+                        {processing && (
+                          <div className="rs-viewer-busy">
+                            <Loader2 size={26} className="rs-spin" />
+                            <span>Memproses pencahayaan {activePreset.label}...</span>
                           </div>
                         )}
-                      </figure>
-
-                      {processing && (
-                        <div className="rs-viewer-busy">
-                          <Loader2 size={28} className="rs-spin" />
-                          <span>Memproses pencahayaan {activePreset.label}...</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {result && (
-                      <div className="rs-strength-bar">
-                        <label htmlFor="rs-strength">Kekuatan Efek</label>
-                        <input
-                          id="rs-strength"
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={strength}
-                          onChange={(e) => {
-                            setStrength(Number(e.target.value))
-                            setIosSheet(null)
-                          }}
-                        />
-                        <span>{strength}%</span>
                       </div>
-                    )}
-
-                    <div className="rs-canvas-footer">
-                      <button
-                        type="button"
-                        className="rs-secondary-btn"
-                        disabled={processing}
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        <ImagePlus size={15} />
-                        <span>Ganti Foto</span>
-                      </button>
 
                       {result && (
-                        <button
-                          type="button"
-                          className="rs-primary-btn"
-                          disabled={exporting || processing}
-                          onClick={() => void handleDownloadResult()}
-                        >
-                          {exporting ? <Loader2 size={15} className="rs-spin" /> : <Download size={15} />}
-                          <span>{exporting ? 'Menyiapkan...' : 'Unduh Foto'}</span>
-                        </button>
+                        <div className="rs-strength-bar">
+                          <label htmlFor="rs-strength">Kekuatan Efek</label>
+                          <input
+                            id="rs-strength"
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={strength}
+                            onChange={(e) => {
+                              setStrength(Number(e.target.value))
+                              setIosSheet(null)
+                            }}
+                          />
+                          <span className="rs-num">{strength}%</span>
+                        </div>
                       )}
-                    </div>
 
-                    {result?.warning && (
-                      <div className="rs-alert is-warn" role="status">
-                        <AlertTriangle size={15} />
-                        <span>{result.warning}</span>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* Right: Clean Lighting Controls */}
-              <div className="rs-controls-card">
-                <div className="rs-control-group">
-                  <span className="rs-control-label">Intensitas Cahaya</span>
-                  <div className="rs-seg-grid">
-                    {relightOptions.intensity.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        className={`rs-seg-btn${settings.intensity === opt.id ? ' is-active' : ''}`}
-                        disabled={processing}
-                        onClick={() => setSettings((prev) => ({ ...prev, intensity: opt.id }))}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="rs-control-group">
-                  <span className="rs-control-label">Warna Cahaya</span>
-                  <div className="rs-seg-grid">
-                    {relightOptions.temperature.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        className={`rs-seg-btn${settings.temperature === opt.id ? ' is-active' : ''}`}
-                        disabled={processing}
-                        onClick={() => setSettings((prev) => ({ ...prev, temperature: opt.id }))}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="rs-control-group">
-                  <span className="rs-control-label">Resolusi Output</span>
-                  <div className="rs-seg-grid">
-                    {RESOLUTIONS.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        className={`rs-seg-btn${resolution === opt.id ? ' is-active' : ''}`}
-                        disabled={processing}
-                        onClick={() => setResolution(opt.id)}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <button
-                    type="button"
-                    className="rs-advanced-toggle"
-                    onClick={() => setAdvancedOpen((prev) => !prev)}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                      <SlidersHorizontal size={14} />
-                      Pengaturan Lanjutan
-                    </span>
-                    {advancedOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                  </button>
-
-                  {advancedOpen && (
-                    <div className="rs-advanced-box">
-                      <div className="rs-control-group">
-                        <span className="rs-control-label">Arah Cahaya</span>
-                        <div className="rs-seg-grid">
-                          {relightOptions.direction.map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              className={`rs-seg-btn${settings.direction === opt.id ? ' is-active' : ''}`}
-                              disabled={processing}
-                              onClick={() => setSettings((prev) => ({ ...prev, direction: opt.id }))}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
+                      {result?.warning && (
+                        <div className="rs-alert is-warn" role="status">
+                          <AlertTriangle size={15} />
+                          <span>{result.warning}</span>
                         </div>
-                      </div>
-
-                      <div className="rs-control-group">
-                        <span className="rs-control-label">Karakter Bayangan</span>
-                        <div className="rs-seg-grid">
-                          {relightOptions.shadows.map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              className={`rs-seg-btn${settings.shadows === opt.id ? ' is-active' : ''}`}
-                              disabled={processing}
-                              onClick={() => setSettings((prev) => ({ ...prev, shadows: opt.id }))}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="rs-control-group">
-                        <label htmlFor="rs-instructions" className="rs-control-label">
-                          Arahan Tambahan (Opsional)
-                        </label>
-                        <textarea
-                          id="rs-instructions"
-                          className="rs-textarea"
-                          maxLength={4000}
-                          value={instructions}
-                          onChange={(e) => setInstructions(e.target.value)}
-                          placeholder="Contoh: fokuskan sorotan lembut pada wajah dan jaga background tetap redup."
-                          disabled={processing}
-                        />
-                      </div>
-                    </div>
+                      )}
+                    </>
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  className="rs-primary-btn"
-                  disabled={!source || processing || !configured || quotaDepleted}
-                  onClick={() => void handleProcess()}
-                >
-                  {processing ? <Loader2 size={16} className="rs-spin" /> : <Sparkles size={16} />}
-                  <span>
-                    {processing
-                      ? 'Sedang Memproses...'
-                      : quotaDepleted
-                        ? 'Saldo Kuota Habis'
-                        : result
-                          ? 'Proses Ulang'
-                          : 'Proses Relight'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </main>
+                {/* Right / Bottom: Control Deck */}
+                <div className="rs-controls-card">
+                  {/* Mobile Segmented Deck Switcher */}
+                  <div className="rs-deck-tabs" role="tablist" aria-label="Kelompok pengaturan cahaya">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={deckTab === 'main'}
+                      className={`rs-deck-tab${deckTab === 'main' ? ' is-active' : ''}`}
+                      onClick={() => setDeckTab('main')}
+                    >
+                      Utama
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={deckTab === 'detail'}
+                      className={`rs-deck-tab${deckTab === 'detail' ? ' is-active' : ''}`}
+                      onClick={() => setDeckTab('detail')}
+                    >
+                      Arah &amp; Bayangan
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={deckTab === 'notes'}
+                      className={`rs-deck-tab${deckTab === 'notes' ? ' is-active' : ''}`}
+                      onClick={() => setDeckTab('notes')}
+                    >
+                      Arahan
+                    </button>
+                  </div>
 
+                  {/* Group 1: Utama */}
+                  <div className={`rs-deck-section${deckTab === 'main' ? ' is-visible' : ''}`}>
+                    <div className="rs-control-group">
+                      <span className="rs-control-label">Intensitas Cahaya</span>
+                      <div className="rs-seg-grid">
+                        {relightOptions.intensity.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={`rs-seg-btn${settings.intensity === opt.id ? ' is-active' : ''}`}
+                            disabled={processing}
+                            onClick={() => setSettings((prev) => ({ ...prev, intensity: opt.id }))}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rs-control-group">
+                      <span className="rs-control-label">Suhu Warna</span>
+                      <div className="rs-seg-grid">
+                        {relightOptions.temperature.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={`rs-seg-btn${settings.temperature === opt.id ? ' is-active' : ''}`}
+                            disabled={processing}
+                            onClick={() => setSettings((prev) => ({ ...prev, temperature: opt.id }))}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rs-control-group">
+                      <span className="rs-control-label">Resolusi Output</span>
+                      <div className="rs-seg-grid">
+                        {availableResolutions.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={`rs-seg-btn rs-num${resolution === opt.id ? ' is-active' : ''}`}
+                            disabled={processing}
+                            onClick={() => {
+                              setUserTouchedResolution(true)
+                              setResolution(opt.id)
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Group 2: Arah, Bayangan & Pola */}
+                  <div className={`rs-deck-section${deckTab === 'detail' ? ' is-visible' : ''}`}>
+                    <div className="rs-control-group">
+                      <span className="rs-control-label">Arah Cahaya</span>
+                      <div className="rs-seg-grid is-five">
+                        {relightOptions.direction.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={`rs-seg-btn${settings.direction === opt.id ? ' is-active' : ''}`}
+                            disabled={processing}
+                            onClick={() => setSettings((prev) => ({ ...prev, direction: opt.id }))}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rs-control-group">
+                      <span className="rs-control-label">Karakter Bayangan</span>
+                      <div className="rs-seg-grid">
+                        {relightOptions.shadows.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={`rs-seg-btn${settings.shadows === opt.id ? ' is-active' : ''}`}
+                            disabled={processing}
+                            onClick={() => setSettings((prev) => ({ ...prev, shadows: opt.id }))}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rs-control-group">
+                      <span className="rs-control-label">Pola Bayangan</span>
+                      <div className="rs-seg-grid is-four">
+                        {relightOptions.pattern.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={`rs-seg-btn${settings.pattern === opt.id ? ' is-active' : ''}`}
+                            disabled={processing}
+                            onClick={() => setSettings((prev) => ({ ...prev, pattern: opt.id }))}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Group 3: Arahan Tambahan */}
+                  <div className={`rs-deck-section${deckTab === 'notes' ? ' is-visible' : ''}`}>
+                    <div className="rs-control-group">
+                      <label htmlFor="rs-instructions" className="rs-control-label">
+                        Arahan Tambahan (Opsional)
+                      </label>
+                      <textarea
+                        id="rs-instructions"
+                        className="rs-textarea"
+                        maxLength={4000}
+                        value={instructions}
+                        onChange={(e) => setInstructions(e.target.value)}
+                        placeholder="Contoh: fokuskan sorotan lembut pada wajah dan biarkan latar belakang tetap redup."
+                        disabled={processing}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Desktop Submit + Sticky Mobile Action Bar */}
+                  <div className="rs-studio-action-bar">
+                    {quotaDepleted && siteConfig.supportUrl ? (
+                      <a
+                        href={siteConfig.supportUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rs-primary-btn rs-action-main"
+                      >
+                        <ExternalLink size={16} />
+                        <span>Kuota Habis · {siteConfig.supportLabel || 'Isi Ulang'}</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="rs-primary-btn rs-action-main"
+                        disabled={
+                          !source ||
+                          processing ||
+                          !configured ||
+                          quotaDepleted ||
+                          siteConfig.maintenanceMode
+                        }
+                        onClick={() => void handleProcess()}
+                      >
+                        {processing && <Loader2 size={16} className="rs-spin" />}
+                        <span>
+                          {processing
+                            ? 'Memproses Foto...'
+                            : siteConfig.maintenanceMode
+                              ? 'Sedang Pemeliharaan'
+                              : quotaDepleted
+                                ? 'Saldo Kuota Habis'
+                                : !source
+                                  ? 'Pilih Foto Terlebih Dahulu'
+                                  : result
+                                    ? 'Proses Ulang'
+                                    : 'Proses Relight'}
+                        </span>
+                      </button>
+                    )}
+
+                    {result && (
+                      <button
+                        type="button"
+                        className="rs-secondary-btn rs-action-download"
+                        disabled={exporting || processing}
+                        onClick={() => void handleDownloadResult()}
+                      >
+                        {exporting ? <Loader2 size={16} className="rs-spin" /> : <Download size={16} />}
+                        <span>{exporting ? 'Menyiapkan...' : 'Unduh'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Stage: Riwayat (14-Day Archive) */}
+          {stage === 'history' && (
+            <RelightHistoryView
+              items={historyItems}
+              loading={historyLoading}
+              error={historyError}
+              retentionDays={historyRetentionDays}
+              deletingId={deletingHistoryId}
+              openingId={openingHistoryId}
+              downloadingId={downloadingHistoryId}
+              onRefresh={() => void loadHistory()}
+              onBackToStudio={() => setStage('picker')}
+              onOpenInEditor={(item) => void handleOpenHistoryInEditor(item)}
+              onDownload={(item) => void handleDownloadHistoryItem(item)}
+              onDelete={(id) => void handleDeleteHistoryItem(id)}
+            />
+          )}
+
+          {/* Stage: Akun & Kuota */}
+          {stage === 'account' && (
+            <RelightAccountView
+              user={user}
+              siteConfig={siteConfig}
+              historyCount={historyItems.length}
+              retentionDays={historyRetentionDays}
+              theme={theme}
+              onChangeTheme={handleChangeTheme}
+              onUserUpdated={(updatedUser) => setUser(updatedUser)}
+              onOpenHistory={() => {
+                setStage('history')
+                void loadHistory(true)
+              }}
+              onLogout={() => void handleLogout()}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="rs-bottom-nav" aria-label="Navigasi bawah ponsel">
+        {navDestinations.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            disabled={processing && stage !== item.id}
+            className={`rs-bottom-nav-item${stage === item.id ? ' is-active' : ''}`}
+            aria-current={stage === item.id ? 'page' : undefined}
+            onClick={() => {
+              setStage(item.id)
+              if (item.id === 'history') void loadHistory(true)
+            }}
+          >
+            <span className="rs-bottom-nav-icon">
+              {item.icon}
+              {item.badge !== undefined && (
+                <span className="rs-bottom-nav-badge rs-num">{item.badge}</span>
+              )}
+            </span>
+            <span className="rs-bottom-nav-label">{item.shortLabel}</span>
+          </button>
+        ))}
+      </nav>
+
+      {/* iOS Save Sheet */}
       {iosSheet && (
         <div
           className="rs-modal-backdrop"
@@ -1616,7 +1906,7 @@ export function RelightStandaloneApp() {
             <div className="rs-modal-head">
               <div>
                 <strong>Simpan Foto</strong>
-                <div className="rs-modal-meta">
+                <div className="rs-modal-meta rs-num">
                   {iosSheet.ext.toUpperCase()} ·{' '}
                   {iosSheet.bytes >= 1024 * 1024
                     ? `${(iosSheet.bytes / (1024 * 1024)).toFixed(2)} MB`
@@ -1625,16 +1915,16 @@ export function RelightStandaloneApp() {
               </div>
               <button
                 type="button"
-                className="rs-ghost-btn"
+                className="rs-icon-btn"
                 aria-label="Tutup"
                 onClick={() => setIosSheet(null)}
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
             <img src={iosSheet.url} alt={iosSheet.filename} className="rs-modal-preview" />
             <p className="rs-modal-hint">
-              Tekan &amp; tahan gambar di atas lalu pilih <strong>Simpan ke Foto</strong>, atau ketuk tombol di bawah.
+              Tekan dan tahan gambar di atas lalu pilih <strong>Simpan ke Foto</strong>, atau ketuk tombol di bawah.
             </p>
             <div className="rs-result-actions">
               {canShareFile(iosSheet.file) && (
@@ -1645,7 +1935,7 @@ export function RelightStandaloneApp() {
                   onClick={() => sharePreparedFile(iosSheet.file, iosSheet.filename)}
                 >
                   <Share2 size={15} />
-                  <span>Simpan ke Galeri / Bagikan</span>
+                  <span>Simpan ke Galeri</span>
                 </button>
               )}
               <a
@@ -1657,7 +1947,7 @@ export function RelightStandaloneApp() {
                 style={{ flex: 1, textDecoration: 'none' }}
               >
                 <Download size={15} />
-                <span>Unduh / Buka File</span>
+                <span>Unduh File</span>
               </a>
             </div>
           </div>

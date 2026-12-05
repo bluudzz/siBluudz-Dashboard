@@ -31,7 +31,7 @@ function isRelightStandaloneHost() {
 }
 
 function DashboardContent() {
-  const { isAuthenticated, authLoading, dataLoading, dataError, invoices, saveInvoices } = useUser()
+  const { profile, isAuthenticated, authLoading, dataLoading, dataError, invoices, saveInvoices } = useUser()
   const [activeTab, setActiveTab] = React.useState('overview')
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(true)
   const [mobileOpen, setMobileOpen] = React.useState(false)
@@ -129,6 +129,8 @@ function DashboardContent() {
           : <WorkflowLocalOnlyLock onGoHome={() => setActiveTab('overview')} />
       case 'email-manager':
         return <EmailManagerPage />
+      case 'relight-admin':
+        return profile.role === 'admin' ? <SettingsPage initialTab="relight" /> : <LaunchpadPage initialCategory="all" />
       case 'admin-users':
         return <SettingsPage initialTab="ai" />
       case 'settings':
@@ -185,7 +187,7 @@ export default function App() {
   const standaloneRelight = isRelightStandaloneHost()
   React.useEffect(() => {
     if (standaloneRelight) {
-      document.title = 'Relight Studio by siBluudz — AI Photo Lighting'
+      document.title = 'Relight Studio by siBluudz · AI Photo Lighting'
     }
   }, [standaloneRelight])
 

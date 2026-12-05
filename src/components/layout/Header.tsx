@@ -54,6 +54,7 @@ export function Header({
     'invoices-list': 'Invoice',
     invoice: 'Invoice',
     'email-manager': 'Email Manager',
+    'relight-admin': 'Relight Studio (Admin)',
     'admin-users': 'Kelola Pengguna & AI',
     security: 'Security Vault',
     settings: 'Pengaturan',
