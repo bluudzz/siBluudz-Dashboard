@@ -29,7 +29,10 @@ export interface RelightSampleItem {
   updatedAt: string
 }
 
+export type RelightCloudProvider = 'b2' | 'r2' | 's3'
+
 export interface RelightR2Config {
+  provider: RelightCloudProvider
   enabled: boolean
   configured: boolean
   active: boolean
@@ -40,6 +43,8 @@ export interface RelightR2Config {
   secretAccessKeyMask: string
   publicBaseUrl: string
   prefix: string
+  endpoint: string
+  region: string
   deliveryMode: 'public' | 'presigned'
 }
 

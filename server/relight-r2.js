@@ -73,15 +73,49 @@ export function normalizeEndpoint(raw, accountId) {
     try {
       parsed = new URL(trimmed)
     } catch {
-      throw new Error('Endpoint R2 tidak valid.')
+      throw new Error('Endpoint S3 / R2 tidak valid.')
     }
     if (!['http:', 'https:'].includes(parsed.protocol)) {
-      throw new Error('Endpoint R2 harus diawali http:// atau https://.')
+      throw new Error('Endpoint S3 / R2 harus diawali http:// atau https://.')
     }
     return trimmed
   }
   const cleanAccount = String(accountId ?? '').trim()
   return cleanAccount ? `https://${cleanAccount}.r2.cloudflarestorage.com` : ''
+}
+
+export function inferRegionFromEndpoint(endpoint) {
+  const value = String(endpoint || '').trim()
+  if (!value) return ''
+  const b2Match = value.match(/^https?:\/\/s3\.([a-z0-9-]+)\.backblazeb2\.com(?:\/|$|:)/i)
+  if (b2Match) return b2Match[1].toLowerCase()
+  const awsMatch = value.match(/^https?:\/\/s3(?:\.dualstack)?\.([a-z0-9-]+)\.amazonaws\.com(?:\/|$|:)/i)
+  if (awsMatch) return awsMatch[1].toLowerCase()
+  return ''
+}
+
+export function resolveEffectiveRegion(provider, endpoint, rawRegion) {
+  const trimmed = String(rawRegion ?? '').trim()
+  if (trimmed && trimmed.toLowerCase() !== 'auto') {
+    return trimmed
+  }
+  const inferred = inferRegionFromEndpoint(endpoint)
+  if (inferred) return inferred
+  return provider === 'r2' ? R2_REGION : 'auto'
+}
+
+function normalizeProvider(rawProvider, endpoint, accountId) {
+  const p = String(rawProvider ?? '').trim().toLowerCase()
+  if (p === 'b2' || p === 'r2' || p === 's3') return p
+  if (/backblazeb2\.com/i.test(String(endpoint || ''))) return 'b2'
+  if (endpoint && !accountId) return 's3'
+  return 'r2'
+}
+
+function providerLabel(provider) {
+  if (provider === 'b2') return 'Backblaze B2'
+  if (provider === 's3') return 'S3 Storage'
+  return 'Cloudflare R2'
 }
 
 function readStoredConfigJson() {
@@ -98,19 +132,23 @@ function readStoredConfigJson() {
 export function getRelightR2Config() {
   const stored = readStoredConfigJson()
   const envEnabled =
-    process.env.R2_ENABLED === 'true' || process.env.R2_ENABLED === '1'
+    process.env.R2_ENABLED === 'true' ||
+    process.env.R2_ENABLED === '1' ||
+    process.env.S3_ENABLED === 'true' ||
+    process.env.S3_ENABLED === '1'
   const enabled =
     typeof stored.enabled === 'boolean' ? stored.enabled : envEnabled
 
   const accountId = String(stored.accountId ?? process.env.R2_ACCOUNT_ID ?? '').trim()
-  const bucketName = String(stored.bucketName ?? process.env.R2_BUCKET_NAME ?? '').trim()
-  const accessKeyId = String(stored.accessKeyId ?? process.env.R2_ACCESS_KEY_ID ?? '').trim()
+  const bucketName = String(stored.bucketName ?? process.env.R2_BUCKET_NAME ?? process.env.S3_BUCKET_NAME ?? '').trim()
+  const accessKeyId = String(stored.accessKeyId ?? process.env.R2_ACCESS_KEY_ID ?? process.env.S3_ACCESS_KEY_ID ?? '').trim()
   const secretAccessKey =
     decodeSecret(stored.secretAccessKey) ||
-    String(process.env.R2_SECRET_ACCESS_KEY ?? '').trim()
-  const publicBaseUrlRaw = String(stored.publicBaseUrl ?? process.env.R2_PUBLIC_URL ?? '').trim()
-  const endpointRaw = String(stored.endpoint ?? process.env.R2_ENDPOINT ?? '').trim()
-  const prefixRaw = stored.prefix ?? process.env.R2_PREFIX ?? DEFAULT_R2_PREFIX
+    String(process.env.R2_SECRET_ACCESS_KEY ?? process.env.S3_SECRET_ACCESS_KEY ?? '').trim()
+  const publicBaseUrlRaw = String(stored.publicBaseUrl ?? process.env.R2_PUBLIC_URL ?? process.env.S3_PUBLIC_URL ?? '').trim()
+  const endpointRaw = String(stored.endpoint ?? process.env.R2_ENDPOINT ?? process.env.S3_ENDPOINT ?? '').trim()
+  const regionRaw = String(stored.region ?? process.env.R2_REGION ?? process.env.S3_REGION ?? '').trim()
+  const prefixRaw = stored.prefix ?? process.env.R2_PREFIX ?? process.env.S3_PREFIX ?? DEFAULT_R2_PREFIX
 
   let publicBaseUrl = ''
   try {
@@ -126,7 +164,15 @@ export function getRelightR2Config() {
     endpoint = accountId ? `https://${accountId}.r2.cloudflarestorage.com` : ''
   }
 
+  const provider = normalizeProvider(
+    stored.provider ?? process.env.S3_PROVIDER ?? process.env.R2_PROVIDER,
+    endpoint,
+    accountId
+  )
+  const region = resolveEffectiveRegion(provider, endpoint, regionRaw)
+
   return {
+    provider,
     enabled,
     accountId,
     bucketName,
@@ -135,6 +181,7 @@ export function getRelightR2Config() {
     publicBaseUrl,
     prefix: normalizePrefix(prefixRaw),
     endpoint,
+    region,
   }
 }
 
@@ -144,7 +191,7 @@ export function isRelightR2Configured(cfg = getRelightR2Config()) {
       cfg.bucketName &&
       cfg.accessKeyId &&
       cfg.secretAccessKey &&
-      (cfg.accountId || cfg.endpoint)
+      (cfg.endpoint || (cfg.provider === 'r2' && cfg.accountId))
   )
 }
 
@@ -158,6 +205,7 @@ export function getPublicRelightR2Config(cfg = getRelightR2Config()) {
   const hasSecretAccessKey = Boolean(cfg.secretAccessKey)
   const tail = cfg.secretAccessKey ? cfg.secretAccessKey.slice(-4) : ''
   return {
+    provider: cfg.provider || 'r2',
     enabled: Boolean(cfg.enabled),
     configured,
     active,
@@ -168,6 +216,8 @@ export function getPublicRelightR2Config(cfg = getRelightR2Config()) {
     secretAccessKeyMask: hasSecretAccessKey ? `••••${tail}` : '',
     publicBaseUrl: cfg.publicBaseUrl,
     prefix: cfg.prefix,
+    endpoint: cfg.endpoint,
+    region: cfg.region || R2_REGION,
     deliveryMode: cfg.publicBaseUrl ? 'public' : 'presigned',
   }
 }
@@ -199,9 +249,25 @@ export function mergeRelightR2Draft(patch = {}, current = getRelightR2Config()) 
     rawEndpoint = String(patch.endpoint || '').trim()
   } else {
     const stored = readStoredConfigJson()
-    rawEndpoint = String(stored.endpoint ?? process.env.R2_ENDPOINT ?? '').trim()
+    rawEndpoint = String(stored.endpoint ?? process.env.R2_ENDPOINT ?? process.env.S3_ENDPOINT ?? '').trim()
   }
-  const endpoint = normalizeEndpoint(rawEndpoint, accountId)
+
+  const provider = normalizeProvider(
+    patch.provider !== undefined ? patch.provider : current.provider,
+    rawEndpoint,
+    accountId
+  )
+  const endpoint =
+    provider === 'r2'
+      ? normalizeEndpoint(rawEndpoint, accountId)
+      : normalizeEndpoint(rawEndpoint, '')
+
+  const rawRegion =
+    patch.region !== undefined ? String(patch.region || '').trim() : current.region
+  if (rawRegion && !/^[a-z0-9-]+$/i.test(rawRegion)) {
+    throw new Error('Format Region S3 tidak valid (contoh: us-west-004 atau auto).')
+  }
+  const region = resolveEffectiveRegion(provider, endpoint, rawRegion)
 
   let secretAccessKey = current.secretAccessKey
   if (patch.clearSecret === true) {
@@ -210,14 +276,15 @@ export function mergeRelightR2Draft(patch = {}, current = getRelightR2Config()) 
     secretAccessKey = patch.secretAccessKey.trim()
   }
 
-  if (accountId && !/^[a-zA-Z0-9_-]{4,64}$/.test(accountId) && !rawEndpoint) {
+  if (provider === 'r2' && accountId && !/^[a-zA-Z0-9_-]{4,64}$/.test(accountId) && !rawEndpoint) {
     throw new Error('Format Cloudflare Account ID tidak valid.')
   }
   if (bucketName && !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucketName)) {
-    throw new Error('Nama Bucket R2 harus huruf kecil, angka, titik, atau tanda hubung (3-63 karakter).')
+    throw new Error('Nama Bucket harus huruf kecil, angka, titik, atau tanda hubung (3-63 karakter).')
   }
 
   return {
+    provider,
     enabled,
     accountId,
     bucketName,
@@ -226,22 +293,26 @@ export function mergeRelightR2Draft(patch = {}, current = getRelightR2Config()) 
     publicBaseUrl,
     prefix,
     endpoint,
+    region,
     rawEndpoint: rawEndpoint ? endpoint : '',
   }
 }
 
 export function updateRelightR2Config(patch = {}) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
-    throw new Error('Konfigurasi R2 tidak valid.')
+    throw new Error('Konfigurasi storage cloud tidak valid.')
   }
   const next = mergeRelightR2Draft(patch)
   if (next.enabled && !isRelightR2Configured(next)) {
     throw new Error(
-      'Lengkapi Account ID, Nama Bucket, Access Key ID, dan Secret Access Key sebelum mengaktifkan Cloudflare R2.'
+      next.provider === 'r2'
+        ? 'Lengkapi Account ID, Nama Bucket, Access Key ID, dan Secret Access Key sebelum mengaktifkan Cloudflare R2.'
+        : `Lengkapi Endpoint S3, Nama Bucket, Key ID, dan Application / Secret Key sebelum mengaktifkan ${providerLabel(next.provider)}.`
     )
   }
 
   const stored = {
+    provider: next.provider,
     enabled: next.enabled,
     accountId: next.accountId,
     bucketName: next.bucketName,
@@ -249,6 +320,7 @@ export function updateRelightR2Config(patch = {}) {
     secretAccessKey: encodeSecret(next.secretAccessKey),
     publicBaseUrl: next.publicBaseUrl,
     prefix: next.prefix,
+    region: next.region,
     ...(next.rawEndpoint ? { endpoint: next.rawEndpoint } : {}),
   }
   setSetting(RELIGHT_R2_CONFIG_KEY, JSON.stringify(stored))
@@ -335,10 +407,12 @@ export function signR2Headers({
   payloadHash = UNSIGNED_PAYLOAD,
   accessKeyId,
   secretAccessKey,
+  region = R2_REGION,
   date = new Date(),
 }) {
   const { amzDate, dateStamp } = formatAmzDates(date)
-  const credentialScope = `${dateStamp}/${R2_REGION}/${R2_SERVICE}/aws4_request`
+  const effectiveRegion = String(region || R2_REGION).trim() || R2_REGION
+  const credentialScope = `${dateStamp}/${effectiveRegion}/${R2_SERVICE}/aws4_request`
 
   const normalizedHeaders = new Map()
   normalizedHeaders.set('host', url.host.toLowerCase())
@@ -374,7 +448,7 @@ export function signR2Headers({
     sha256Hex(canonicalRequest),
   ].join('\n')
 
-  const signingKey = deriveSigningKey(secretAccessKey, dateStamp)
+  const signingKey = deriveSigningKey(secretAccessKey, dateStamp, effectiveRegion)
   const signature = createHmac('sha256', signingKey).update(stringToSign).digest('hex')
 
   const out = {
@@ -390,7 +464,11 @@ export function signR2Headers({
   return out
 }
 
-export function buildR2ReadUrl(cfg, key, { expiresInSeconds = 3600, now = new Date() } = {}) {
+export function buildR2ReadUrl(
+  cfg,
+  key,
+  { expiresInSeconds = 7200, bucketWindowMs = 15 * 60_000, now = new Date() } = {}
+) {
   if (!key) return ''
   if (cfg.publicBaseUrl) {
     return `${cfg.publicBaseUrl}/${encodeR2Path(key)}`
@@ -399,9 +477,14 @@ export function buildR2ReadUrl(cfg, key, { expiresInSeconds = 3600, now = new Da
     return ''
   }
 
-  const ttl = Math.max(60, Math.min(604800, Math.round(Number(expiresInSeconds) || 3600)))
-  const { amzDate, dateStamp } = formatAmzDates(now)
-  const credentialScope = `${dateStamp}/${R2_REGION}/${R2_SERVICE}/aws4_request`
+  const ttl = Math.max(60, Math.min(604800, Math.round(Number(expiresInSeconds) || 7200)))
+  const effectiveDate =
+    bucketWindowMs > 0
+      ? new Date(Math.floor(now.getTime() / bucketWindowMs) * bucketWindowMs)
+      : now
+  const { amzDate, dateStamp } = formatAmzDates(effectiveDate)
+  const effectiveRegion = resolveEffectiveRegion(cfg.provider, cfg.endpoint, cfg.region)
+  const credentialScope = `${dateStamp}/${effectiveRegion}/${R2_SERVICE}/aws4_request`
   const { url: baseUrl } = buildObjectUrl(cfg, key)
 
   const queryEntries = [
@@ -430,7 +513,7 @@ export function buildR2ReadUrl(cfg, key, { expiresInSeconds = 3600, now = new Da
     sha256Hex(canonicalRequest),
   ].join('\n')
 
-  const signingKey = deriveSigningKey(cfg.secretAccessKey, dateStamp)
+  const signingKey = deriveSigningKey(cfg.secretAccessKey, dateStamp, effectiveRegion)
   const signature = createHmac('sha256', signingKey).update(stringToSign).digest('hex')
 
   return `${baseUrl.origin}${baseUrl.pathname}?${canonicalQuery}&X-Amz-Signature=${signature}`
@@ -438,10 +521,11 @@ export function buildR2ReadUrl(cfg, key, { expiresInSeconds = 3600, now = new Da
 
 async function sendSignedR2Request(cfg, { method, key = '', queryParams = {}, headers = {}, body, timeoutMs = 45_000 }) {
   if (!isRelightR2Configured(cfg)) {
-    throw new Error('Konfigurasi Cloudflare R2 belum lengkap.')
+    throw new Error('Konfigurasi storage cloud belum lengkap.')
   }
   const { url, sortedEntries } = buildObjectUrl(cfg, key, queryParams)
   const payloadHash = body ? sha256Hex(body) : UNSIGNED_PAYLOAD
+  const effectiveRegion = resolveEffectiveRegion(cfg.provider, cfg.endpoint, cfg.region)
   const signedHeaders = signR2Headers({
     method,
     url,
@@ -450,6 +534,7 @@ async function sendSignedR2Request(cfg, { method, key = '', queryParams = {}, he
     payloadHash,
     accessKeyId: cfg.accessKeyId,
     secretAccessKey: cfg.secretAccessKey,
+    region: effectiveRegion,
   })
   return fetch(url, {
     method,
@@ -518,8 +603,13 @@ export async function deleteR2Object(cfg, key) {
 }
 
 export async function testRelightR2Connection(cfg) {
+  const label = providerLabel(cfg?.provider || 'r2')
   if (!isRelightR2Configured(cfg)) {
-    throw new Error('Lengkapi Account ID, Nama Bucket, Access Key ID, dan Secret Access Key terlebih dahulu.')
+    throw new Error(
+      cfg?.provider === 'r2'
+        ? 'Lengkapi Account ID, Nama Bucket, Access Key ID, dan Secret Access Key terlebih dahulu.'
+        : `Lengkapi Endpoint S3, Nama Bucket, Key ID, dan Application / Secret Key terlebih dahulu.`
+    )
   }
 
   let res = await sendSignedR2Request(cfg, {
@@ -541,24 +631,25 @@ export async function testRelightR2Connection(cfg) {
     return {
       ok: true,
       status: res.status,
+      provider: cfg.provider || 'r2',
       deliveryMode: cfg.publicBaseUrl ? 'public' : 'presigned',
       message: cfg.publicBaseUrl
-        ? `Terhubung ke bucket "${cfg.bucketName}" (akses Public URL aktif).`
-        : `Terhubung ke bucket "${cfg.bucketName}" (akses Presigned URL privat aktif).`,
+        ? `Terhubung ke bucket "${cfg.bucketName}" di ${label} (akses Public URL aktif).`
+        : `Terhubung ke bucket "${cfg.bucketName}" di ${label} (akses Presigned URL privat aktif).`,
     }
   }
 
   if (res.status === 401 || res.status === 403) {
-    const err = new Error('Autentikasi Cloudflare R2 ditolak (403). Periksa Access Key ID, Secret Access Key, dan izin bucket.')
+    const err = new Error(`Autentikasi ${label} ditolak (403). Periksa Key ID, Secret/Application Key, Region, dan izin bucket.`)
     err.status = 403
     throw err
   }
   if (res.status === 404) {
-    const err = new Error(`Bucket "${cfg.bucketName}" tidak ditemukan di Cloudflare R2 (404).`)
+    const err = new Error(`Bucket "${cfg.bucketName}" tidak ditemukan di ${label} (404).`)
     err.status = 404
     throw err
   }
-  const err = new Error(`Koneksi Cloudflare R2 gagal dengan status ${res.status}.`)
+  const err = new Error(`Koneksi ${label} gagal dengan status ${res.status}.`)
   err.status = 502
   throw err
 }

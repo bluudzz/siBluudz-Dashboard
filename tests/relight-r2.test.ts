@@ -36,6 +36,7 @@ test('Cloudflare R2 storage uploads, presigns, serves CDN URLs, migrates local h
   const expectedAccessKey = 'r2_test_access_key'
   const expectedSecretKey = 'r2_test_secret_key_value_123456'
   const expectedBucket = 'relight-test-bucket'
+  let expectedRegion = 'auto'
 
   const r2App = express()
   r2App.use('/cdn', (req, res) => {
@@ -72,14 +73,14 @@ test('Cloudflare R2 storage uploads, presigns, serves CDN URLs, migrates local h
       if (
         presignedAlgo !== 'AWS4-HMAC-SHA256' ||
         !presignedCred.startsWith(`${expectedAccessKey}/`) ||
-        !presignedCred.includes('/auto/s3/aws4_request')
+        !presignedCred.includes(`/${expectedRegion}/s3/aws4_request`)
       ) {
         return res.status(403).end()
       }
     } else {
       if (
         !authHeader.startsWith(`AWS4-HMAC-SHA256 Credential=${expectedAccessKey}/`) ||
-        !authHeader.includes('/auto/s3/aws4_request') ||
+        !authHeader.includes(`/${expectedRegion}/s3/aws4_request`) ||
         !amzDate ||
         !amzSha
       ) {
@@ -430,7 +431,73 @@ test('Cloudflare R2 storage uploads, presigns, serves CDN URLs, migrates local h
   const cdnDirectRes = await fetch(cdnHistJson.items[0].afterUrl)
   assert.equal(cdnDirectRes.status, 200)
 
-  // Manual delete removes R2 objects from mock bucket
+  // Backblaze B2 region inference + 15-minute presigned URL stability + custom region signing
+  const { buildR2ReadUrl, getRelightR2Config, inferRegionFromEndpoint } = await import('../server/relight-r2.js')
+  assert.equal(inferRegionFromEndpoint('https://s3.us-west-004.backblazeb2.com'), 'us-west-004')
+
+  expectedRegion = 'us-west-004'
+  const b2TestRes = await fetch(`${origin}/api/admin/relight/r2/test`, {
+    method: 'POST',
+    headers: {
+      Cookie: 'sibluudz_session=main-admin-tok',
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      provider: 'b2',
+      enabled: true,
+      endpoint: r2Endpoint,
+      region: 'us-west-004',
+      bucketName: expectedBucket,
+      accessKeyId: expectedAccessKey,
+      secretAccessKey: expectedSecretKey,
+      publicBaseUrl: '',
+      prefix: 'studio-archive',
+    }),
+  })
+  assert.equal(b2TestRes.status, 200)
+  assert.equal((await b2TestRes.json()).provider, 'b2')
+
+  const b2SaveRes = await fetch(`${origin}/api/admin/relight/r2/config`, {
+    method: 'POST',
+    headers: {
+      Cookie: 'sibluudz_session=main-admin-tok',
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      provider: 'b2',
+      enabled: true,
+      accountId: '',
+      endpoint: r2Endpoint,
+      region: 'us-west-004',
+      bucketName: expectedBucket,
+      publicBaseUrl: '',
+    }),
+  })
+  assert.equal(b2SaveRes.status, 200)
+  const b2SaveJson = await b2SaveRes.json()
+  assert.equal(b2SaveJson.r2Storage.provider, 'b2')
+  assert.equal(b2SaveJson.r2Storage.region, 'us-west-004')
+  assert.equal(b2SaveJson.r2Storage.deliveryMode, 'presigned')
+
+  const b2HistRes = await fetch(`${origin}/api/relight/history`, {
+    headers: { Cookie: `relight_session=${relightToken}` },
+  })
+  const b2HistJson = await b2HistRes.json()
+  assert.match(b2HistJson.items[0].afterUrl, /us-west-004%2Fs3%2Faws4_request/)
+  const b2FetchRes = await fetch(b2HistJson.items[0].afterUrl)
+  assert.equal(b2FetchRes.status, 200)
+
+  const liveCfg = getRelightR2Config()
+  const t1 = new Date('2026-12-05T10:02:00.000Z')
+  const t2 = new Date('2026-12-05T10:11:30.000Z')
+  assert.equal(
+    buildR2ReadUrl(liveCfg, migratedKey, { now: t1 }),
+    buildR2ReadUrl(liveCfg, migratedKey, { now: t2 })
+  )
+
+  // Manual delete removes R2/B2 objects from mock bucket
   const createdId = procJson.historyItem.id as string
   const objCountBeforeDel = objects.size
   const delRes = await fetch(`${origin}/api/relight/history/${createdId}`, {
@@ -440,7 +507,7 @@ test('Cloudflare R2 storage uploads, presigns, serves CDN URLs, migrates local h
   assert.equal(delRes.status, 204)
   assert.equal(objects.size, objCountBeforeDel - 2)
 
-  // Cleanup removes expired (>14 days) R2 objects cleanly
+  // Cleanup removes expired (>14 days) R2/B2 objects cleanly
   db.prepare(`update relight_history set created_at = datetime('now', '-15 days') where id = ?`).run(
     'local-item-1'
   )

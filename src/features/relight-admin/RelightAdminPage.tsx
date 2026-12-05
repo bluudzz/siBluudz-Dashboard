@@ -297,7 +297,13 @@ export function RelightAdminPage({ onOpenAiConfig }: RelightAdminPageProps = {})
             </p>
             <p className="text-[11px] text-muted-foreground">
               {config?.r2Storage?.active
-                ? `Cloudflare R2 (${stats.r2HistoryCount ?? 0} R2 · ${stats.localHistoryCount ?? 0} lokal)`
+                ? `${
+                    config.r2Storage.provider === 'b2'
+                      ? 'Backblaze B2'
+                      : config.r2Storage.provider === 's3'
+                        ? 'Cloud S3'
+                        : 'Cloudflare R2'
+                  } (${stats.r2HistoryCount ?? 0} cloud · ${stats.localHistoryCount ?? 0} lokal)`
                 : `Auto-hapus setelah ${stats.retentionDays} hari`}
             </p>
           </div>

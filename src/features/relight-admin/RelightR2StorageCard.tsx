@@ -2,7 +2,7 @@ import * as React from 'react'
 import { Check, Cloud, Copy, HardDriveUpload, PlugZap, Save } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import type { RelightR2Config } from './types'
+import type { RelightCloudProvider, RelightR2Config } from './types'
 
 interface RelightR2StorageCardProps {
   r2Storage?: RelightR2Config
@@ -13,6 +13,27 @@ interface RelightR2StorageCardProps {
   onNotify: (type: 'success' | 'error', message: string) => void
 }
 
+const PROVIDER_META: Record<
+  RelightCloudProvider,
+  { label: string; shortLabel: string; badge: string }
+> = {
+  b2: {
+    label: 'Backblaze B2',
+    shortLabel: 'Backblaze B2 (Gratis 10 GB · Tanpa CC)',
+    badge: 'Backblaze B2',
+  },
+  r2: {
+    label: 'Cloudflare R2',
+    shortLabel: 'Cloudflare R2',
+    badge: 'Cloudflare R2',
+  },
+  s3: {
+    label: 'S3 Lainnya',
+    shortLabel: 'S3 Lainnya',
+    badge: 'Cloud S3',
+  },
+}
+
 export function RelightR2StorageCard({
   r2Storage,
   relightUrl,
@@ -21,8 +42,11 @@ export function RelightR2StorageCard({
   onSaved,
   onNotify,
 }: RelightR2StorageCardProps) {
+  const [providerDraft, setProviderDraft] = React.useState<RelightCloudProvider | null>(null)
   const [enabledDraft, setEnabledDraft] = React.useState<boolean | null>(null)
   const [accountIdDraft, setAccountIdDraft] = React.useState<string | null>(null)
+  const [endpointDraft, setEndpointDraft] = React.useState<string | null>(null)
+  const [regionDraft, setRegionDraft] = React.useState<string | null>(null)
   const [bucketNameDraft, setBucketNameDraft] = React.useState<string | null>(null)
   const [accessKeyIdDraft, setAccessKeyIdDraft] = React.useState<string | null>(null)
   const [secretAccessKey, setSecretAccessKey] = React.useState('')
@@ -37,16 +61,23 @@ export function RelightR2StorageCard({
   const [corsOpen, setCorsOpen] = React.useState(false)
   const [copiedCors, setCopiedCors] = React.useState(false)
 
+  const provider: RelightCloudProvider =
+    providerDraft ?? (r2Storage?.configured ? r2Storage.provider : 'b2')
   const enabled = enabledDraft ?? Boolean(r2Storage?.enabled)
   const accountId = accountIdDraft ?? (r2Storage?.accountId || '')
+  const endpoint = endpointDraft ?? (r2Storage?.endpoint || '')
+  const region = regionDraft ?? (r2Storage?.region || '')
   const bucketName = bucketNameDraft ?? (r2Storage?.bucketName || '')
   const accessKeyId = accessKeyIdDraft ?? (r2Storage?.accessKeyId || '')
   const publicBaseUrl = publicBaseUrlDraft ?? (r2Storage?.publicBaseUrl || '')
   const prefix = prefixDraft ?? (r2Storage?.prefix || 'relight-history')
 
   const resetDrafts = () => {
+    setProviderDraft(null)
     setEnabledDraft(null)
     setAccountIdDraft(null)
+    setEndpointDraft(null)
+    setRegionDraft(null)
     setBucketNameDraft(null)
     setAccessKeyIdDraft(null)
     setPublicBaseUrlDraft(null)
@@ -55,14 +86,19 @@ export function RelightR2StorageCard({
   }
 
   const buildPayload = () => ({
+    provider,
     enabled,
-    accountId: accountId.trim(),
+    accountId: provider === 'r2' ? accountId.trim() : '',
+    endpoint: provider === 'r2' ? '' : endpoint.trim(),
+    region: provider === 'r2' ? 'auto' : region.trim(),
     bucketName: bucketName.trim(),
     accessKeyId: accessKeyId.trim(),
     ...(secretAccessKey.trim() ? { secretAccessKey: secretAccessKey.trim() } : {}),
     publicBaseUrl: publicBaseUrl.trim(),
     prefix: prefix.trim() || 'relight-history',
   })
+
+  const activeProviderLabel = PROVIDER_META[r2Storage?.provider || provider].label
 
   const handleTest = async () => {
     if (testing) return
@@ -77,12 +113,12 @@ export function RelightR2StorageCard({
         body: JSON.stringify(buildPayload()),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data?.error || 'Uji koneksi Cloudflare R2 gagal.')
-      const msg = data?.message || 'Koneksi Cloudflare R2 berhasil.'
+      if (!res.ok) throw new Error(data?.error || 'Uji koneksi storage cloud gagal.')
+      const msg = data?.message || 'Koneksi storage cloud berhasil.'
       setStatusMessage(msg)
       onNotify('success', msg)
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Uji koneksi Cloudflare R2 gagal.'
+      const msg = err instanceof Error ? err.message : 'Uji koneksi storage cloud gagal.'
       setStatusError(msg)
       onNotify('error', msg)
     } finally {
@@ -104,16 +140,17 @@ export function RelightR2StorageCard({
         body: JSON.stringify(buildPayload()),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data?.error || 'Gagal menyimpan pengaturan Cloudflare R2.')
+      if (!res.ok) throw new Error(data?.error || 'Gagal menyimpan pengaturan storage cloud.')
       resetDrafts()
+      const savedLabel = PROVIDER_META[provider].label
       const msg = enabled
-        ? 'Cloudflare R2 disimpan dan aktif untuk seluruh hasil Relight baru.'
-        : 'Pengaturan Cloudflare R2 disimpan (mode penyimpanan saat ini: Lokal VPS).'
+        ? `${savedLabel} disimpan dan aktif untuk seluruh hasil Relight baru.`
+        : `Pengaturan ${savedLabel} disimpan (mode penyimpanan saat ini: Lokal VPS).`
       setStatusMessage(msg)
       onNotify('success', msg)
       await onSaved()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal menyimpan pengaturan Cloudflare R2.'
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan pengaturan storage cloud.'
       setStatusError(msg)
       onNotify('error', msg)
     } finally {
@@ -132,16 +169,16 @@ export function RelightR2StorageCard({
         credentials: 'same-origin',
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data?.error || 'Gagal memigrasikan riwayat lokal ke R2.')
+      if (!res.ok) throw new Error(data?.error || 'Gagal memigrasikan riwayat lokal ke cloud.')
       const msg =
         data.failed > 0
-          ? `${data.migrated} foto dipindahkan ke R2, ${data.failed} gagal.`
-          : `${data.migrated} foto riwayat lokal berhasil dipindahkan ke Cloudflare R2.`
+          ? `${data.migrated} foto dipindahkan ke cloud, ${data.failed} gagal.`
+          : `${data.migrated} foto riwayat lokal berhasil dipindahkan ke ${activeProviderLabel}.`
       setStatusMessage(msg)
       onNotify(data.failed > 0 ? 'error' : 'success', msg)
       await onSaved()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal memigrasikan riwayat lokal ke R2.'
+      const msg = err instanceof Error ? err.message : 'Gagal memigrasikan riwayat lokal ke cloud.'
       setStatusError(msg)
       onNotify('error', msg)
     } finally {
@@ -151,14 +188,24 @@ export function RelightR2StorageCard({
 
   const originForCors = (relightUrl || 'https://relight.sibluudz.my.id').replace(/\/+$/, '')
   const corsJson = JSON.stringify(
-    [
-      {
-        AllowedOrigins: [originForCors],
-        AllowedMethods: ['GET', 'HEAD'],
-        AllowedHeaders: ['*'],
-        MaxAgeSeconds: 86400,
-      },
-    ],
+    provider === 'b2'
+      ? [
+          {
+            corsRuleName: 'relightStudioAccess',
+            allowedOrigins: [originForCors],
+            allowedOperations: ['s3_get', 's3_head'],
+            allowedHeaders: ['*'],
+            maxAgeSeconds: 86400,
+          },
+        ]
+      : [
+          {
+            AllowedOrigins: [originForCors],
+            AllowedMethods: ['GET', 'HEAD'],
+            AllowedHeaders: ['*'],
+            MaxAgeSeconds: 86400,
+          },
+        ],
     null,
     2
   )
@@ -174,6 +221,7 @@ export function RelightR2StorageCard({
   }
 
   const isActive = Boolean(r2Storage?.active)
+  const activeBadgeLabel = PROVIDER_META[r2Storage?.provider || 'r2'].badge
 
   return (
     <section className="rounded-lg border border-border/80 bg-card/60 overflow-hidden">
@@ -182,11 +230,11 @@ export function RelightR2StorageCard({
           <div className="flex items-center gap-2">
             <Cloud className="h-4 w-4 text-foreground" />
             <h2 className="text-sm font-semibold text-foreground">
-              Penyimpanan Cloud Cloudflare R2 (Riwayat &amp; Hasil Foto)
+              Penyimpanan Cloud S3 / Backblaze B2 / Cloudflare R2
             </h2>
           </div>
           <p className="text-xs text-muted-foreground">
-            Simpan foto Before / After langsung di Cloudflare R2 agar tab Riwayat &amp; unduhan dimuat cepat lewat jaringan CDN Cloudflare tanpa membebani VPS.
+            Simpan foto Before / After di cloud S3 (mendukung Backblaze B2 gratis 10 GB tanpa kartu kredit, Cloudflare R2, atau S3 kompatibel) agar tab Riwayat &amp; unduhan dimuat cepat tanpa membebani VPS.
           </p>
         </div>
 
@@ -201,7 +249,7 @@ export function RelightR2StorageCard({
             className={`h-1.5 w-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-muted-foreground'}`}
           />
           {isActive
-            ? `R2 Aktif (${r2Storage?.deliveryMode === 'public' ? 'Public CDN' : 'Presigned Privat'})`
+            ? `${activeBadgeLabel} Aktif (${r2Storage?.deliveryMode === 'public' ? 'Public CDN' : 'Presigned Privat'})`
             : 'Penyimpanan Lokal VPS'}
         </span>
       </div>
@@ -219,13 +267,41 @@ export function RelightR2StorageCard({
             </div>
           )}
 
+          {/* Provider Switcher */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-foreground">Pilih Provider Penyimpanan Cloud</label>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(['b2', 'r2', 's3'] as RelightCloudProvider[]).map((item) => {
+                const selected = provider === item
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => {
+                      setProviderDraft(item)
+                      setStatusError('')
+                      setStatusMessage('')
+                    }}
+                    className={`rounded-lg border px-3 py-2.5 text-left text-xs font-medium transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-primary bg-primary/10 text-foreground'
+                        : 'border-border/80 bg-background/40 text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {PROVIDER_META[item].shortLabel}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
           <label className="flex items-start justify-between gap-4 rounded-lg border border-border/80 bg-background/40 p-3.5 cursor-pointer hover:bg-muted/30 transition-colors">
             <div>
               <div className="text-sm font-semibold text-foreground">
-                Aktifkan Penyimpanan Cloudflare R2
+                Aktifkan Penyimpanan {PROVIDER_META[provider].label}
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Saat aktif, hasil Relight baru langsung diunggah ke bucket R2. Riwayat lama yang masih di VPS tetap bisa diakses atau dipindahkan lewat tombol migrasi.
+                Saat aktif, hasil Relight baru langsung diunggah ke cloud. Riwayat lama yang masih di VPS tetap bisa diakses atau dipindahkan lewat tombol migrasi.
               </p>
             </div>
             <input
@@ -237,18 +313,50 @@ export function RelightR2StorageCard({
           </label>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <label className="text-xs font-semibold text-foreground">Cloudflare Account ID</label>
-              <Input
-                value={accountId}
-                onChange={(e) => setAccountIdDraft(e.target.value)}
-                placeholder="contoh: 9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c"
-                className="font-mono text-xs"
-              />
-            </div>
+            {provider === 'r2' ? (
+              <div className="grid gap-1.5">
+                <label className="text-xs font-semibold text-foreground">Cloudflare Account ID</label>
+                <Input
+                  value={accountId}
+                  onChange={(e) => setAccountIdDraft(e.target.value)}
+                  placeholder="contoh: 9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c"
+                  className="font-mono text-xs"
+                />
+              </div>
+            ) : (
+              <>
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-semibold text-foreground">
+                    {provider === 'b2' ? 'Endpoint S3 Backblaze B2' : 'Endpoint S3'}
+                  </label>
+                  <Input
+                    value={endpoint}
+                    onChange={(e) => setEndpointDraft(e.target.value)}
+                    placeholder={
+                      provider === 'b2'
+                        ? 'https://s3.us-west-004.backblazeb2.com'
+                        : 'https://s3.ap-southeast-1.amazonaws.com'
+                    }
+                    className="font-mono text-xs"
+                  />
+                </div>
+
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-semibold text-foreground">Region (Opsional untuk B2)</label>
+                  <Input
+                    value={region === 'auto' && provider === 'b2' ? '' : region}
+                    onChange={(e) => setRegionDraft(e.target.value)}
+                    placeholder="otomatis dari endpoint, mis. us-west-004"
+                    className="font-mono text-xs"
+                  />
+                </div>
+              </>
+            )}
 
             <div className="grid gap-1.5">
-              <label className="text-xs font-semibold text-foreground">Nama Bucket R2</label>
+              <label className="text-xs font-semibold text-foreground">
+                {provider === 'r2' ? 'Nama Bucket R2' : 'Nama Bucket'}
+              </label>
               <Input
                 value={bucketName}
                 onChange={(e) => setBucketNameDraft(e.target.value)}
@@ -258,18 +366,20 @@ export function RelightR2StorageCard({
             </div>
 
             <div className="grid gap-1.5">
-              <label className="text-xs font-semibold text-foreground">Access Key ID (R2 API Token)</label>
+              <label className="text-xs font-semibold text-foreground">
+                {provider === 'b2' ? 'Key ID (Application Key ID)' : 'Access Key ID'}
+              </label>
               <Input
                 value={accessKeyId}
                 onChange={(e) => setAccessKeyIdDraft(e.target.value)}
-                placeholder="Masukkan Access Key ID"
+                placeholder={provider === 'b2' ? 'contoh: 005a1b2c3d4e5f0000000001' : 'Masukkan Access Key ID'}
                 className="font-mono text-xs"
               />
             </div>
 
             <div className="grid gap-1.5">
               <label className="text-xs font-semibold text-foreground">
-                Secret Access Key
+                {provider === 'b2' ? 'Application Key (Secret)' : 'Secret Access Key'}
                 {r2Storage?.hasSecretAccessKey && (
                   <span className="ml-2 font-normal text-muted-foreground font-mono">
                     (tersimpan {r2Storage.secretAccessKeyMask})
@@ -283,7 +393,7 @@ export function RelightR2StorageCard({
                 placeholder={
                   r2Storage?.hasSecretAccessKey
                     ? 'Biarkan kosong untuk tetap memakai kunci tersimpan'
-                    : 'Masukkan Secret Access Key'
+                    : 'Masukkan Secret / Application Key'
                 }
                 className="font-mono text-xs"
               />
@@ -296,11 +406,13 @@ export function RelightR2StorageCard({
               <Input
                 value={publicBaseUrl}
                 onChange={(e) => setPublicBaseUrlDraft(e.target.value)}
-                placeholder="https://cdn.sibluudz.my.id atau https://pub-xxx.r2.dev"
+                placeholder="Kosongkan agar privat via Presigned URL"
                 className="font-mono text-xs"
               />
               <span className="text-[11px] text-muted-foreground">
-                Kosongkan bila bucket privat — sistem otomatis membuat Presigned URL langsung ke R2 (berlaku 1 jam).
+                {provider === 'b2'
+                  ? 'Untuk Backblaze B2 gratis tanpa CC, biarkan bucket Privat & kosongkan kolom ini — foto dimuat langsung lewat Presigned URL (berlaku 2 jam).'
+                  : 'Kosongkan bila bucket privat — sistem otomatis membuat Presigned URL langsung (berlaku 2 jam).'}
               </span>
             </div>
 
@@ -313,7 +425,7 @@ export function RelightR2StorageCard({
                 className="font-mono text-xs"
               />
               <span className="text-[11px] text-muted-foreground tabular-nums">
-                Arsip saat ini: {r2HistoryCount} di R2 · {localHistoryCount} di VPS lokal
+                Arsip saat ini: {r2HistoryCount} di Cloud · {localHistoryCount} di VPS lokal
               </span>
             </div>
           </div>
@@ -326,7 +438,7 @@ export function RelightR2StorageCard({
                 onClick={() => setCorsOpen((prev) => !prev)}
                 className="text-xs font-medium text-foreground hover:underline cursor-pointer text-left"
               >
-                {corsOpen ? '▾' : '▸'} Aturan CORS Bucket R2 (Disarankan agar tombol Unduh &amp; Buka di Studio langsung dari R2)
+                {corsOpen ? '▾' : '▸'} Aturan CORS Bucket (Opsional — agar tombol Unduh &amp; Buka di Studio langsung dari Cloud)
               </button>
               {corsOpen && (
                 <Button type="button" size="sm" variant="outline" onClick={() => void handleCopyCors()}>
@@ -338,7 +450,9 @@ export function RelightR2StorageCard({
             {corsOpen && (
               <div className="mt-2 space-y-1.5">
                 <p className="text-[11px] text-muted-foreground">
-                  Tempel JSON ini di dashboard Cloudflare R2 &rarr; Bucket &rarr; <strong>Settings &rarr; CORS Policy</strong> (jika tidak dipasang, tampilan gambar tetap langsung lewat R2 dan tombol Unduh otomatis fallback ke server):
+                  {provider === 'b2'
+                    ? 'Di Backblaze B2 → Bucket → CORS Rules, atau pakai B2 CLI / default bawaan (tanpa CORS pun tampilan gambar tetap langsung lewat B2 dan tombol Unduh otomatis fallback ke server):'
+                    : 'Tempel JSON ini di Settings → CORS Policy bucket (tanpa CORS pun tampilan gambar tetap langsung lewat cloud dan tombol Unduh otomatis fallback ke server):'}
                 </p>
                 <pre className="rounded-md bg-background/80 border border-border/70 p-2.5 text-[11px] font-mono overflow-x-auto text-foreground">
                   {corsJson}
@@ -357,7 +471,7 @@ export function RelightR2StorageCard({
               onClick={() => void handleTest()}
             >
               <PlugZap className="h-4 w-4 mr-1.5" />
-              {testing ? 'Menguji Koneksi...' : 'Uji Koneksi R2'}
+              {testing ? 'Menguji Koneksi...' : 'Uji Koneksi'}
             </Button>
 
             {localHistoryCount > 0 && (
@@ -368,21 +482,21 @@ export function RelightR2StorageCard({
                 onClick={() => void handleMigrate()}
                 title={
                   isActive
-                    ? `Pindahkan ${localHistoryCount} riwayat lokal ke Cloudflare R2`
-                    : 'Aktifkan dan simpan R2 terlebih dahulu sebelum migrasi'
+                    ? `Pindahkan ${localHistoryCount} riwayat lokal ke ${activeProviderLabel}`
+                    : 'Aktifkan dan simpan konfigurasi cloud terlebih dahulu sebelum migrasi'
                 }
               >
                 <HardDriveUpload className="h-4 w-4 mr-1.5" />
                 {migrating
                   ? 'Memigrasikan...'
-                  : `Migrasi ${localHistoryCount} Riwayat Lokal ke R2`}
+                  : `Migrasi ${localHistoryCount} Riwayat Lokal ke Cloud`}
               </Button>
             )}
           </div>
 
           <Button type="submit" disabled={saving || migrating}>
             <Save className="h-4 w-4 mr-1.5" />
-            {saving ? 'Menyimpan...' : 'Simpan Konfigurasi R2'}
+            {saving ? 'Menyimpan...' : 'Simpan Konfigurasi'}
           </Button>
         </div>
       </form>

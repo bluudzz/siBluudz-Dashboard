@@ -62,6 +62,8 @@ function formatTimestamp(iso: string) {
   }).format(date)
 }
 
+const HISTORY_PAGE_SIZE = 8
+
 export function RelightHistoryView({
   items,
   loading,
@@ -78,6 +80,11 @@ export function RelightHistoryView({
 }: RelightHistoryViewProps) {
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null)
   const [previewId, setPreviewId] = React.useState<string | null>(null)
+  const [visibleCount, setVisibleCount] = React.useState(HISTORY_PAGE_SIZE)
+  const visibleItems = React.useMemo(
+    () => items.slice(0, visibleCount),
+    [items, visibleCount]
+  )
   const previewItem = React.useMemo(
     () => (previewId ? items.find((item) => item.id === previewId) ?? null : null),
     [items, previewId]
@@ -150,15 +157,16 @@ export function RelightHistoryView({
           </button>
         </div>
       ) : (
-        <div className="rs-history-grid">
-          {items.map((item) => {
-            const isDeleting = deletingId === item.id
-            const isOpening = openingId === item.id
-            const isDownloading = downloadingId === item.id
-            const confirming = confirmDeleteId === item.id
+        <>
+          <div className="rs-history-grid">
+            {visibleItems.map((item) => {
+              const isDeleting = deletingId === item.id
+              const isOpening = openingId === item.id
+              const isDownloading = downloadingId === item.id
+              const confirming = confirmDeleteId === item.id
 
-            return (
-              <article key={item.id} className="rs-history-card">
+              return (
+                <article key={item.id} className="rs-history-card">
                 <div className="rs-history-media">
                   {item.beforeUrl ? (
                     <BeforeAfterSlider
@@ -270,7 +278,20 @@ export function RelightHistoryView({
               </article>
             )
           })}
-        </div>
+          </div>
+
+          {visibleCount < items.length && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+              <button
+                type="button"
+                className="rs-secondary-btn"
+                onClick={() => setVisibleCount((prev) => prev + HISTORY_PAGE_SIZE)}
+              >
+                <span>Muat Lebih Banyak (tersisa {items.length - visibleCount} foto)</span>
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       {previewItem && (

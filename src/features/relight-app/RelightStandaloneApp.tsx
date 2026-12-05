@@ -221,7 +221,7 @@ export function RelightStandaloneApp() {
   const [deckTab, setDeckTab] = React.useState<ControlDeckTab>('main')
   const [settings, setSettings] = React.useState<RelightSettings>({ ...defaultRelightSettings })
   const [resolution, setResolution] = React.useState<ResolutionChoice>('auto')
-  const [userTouchedResolution, setUserTouchedResolution] = React.useState(false)
+  const userTouchedResolutionRef = React.useRef(false)
   const [instructions, setInstructions] = React.useState('')
 
   // Editor & photo state
@@ -286,24 +286,21 @@ export function RelightStandaloneApp() {
     document.title = titleParts.join(' ') || 'Relight Studio'
   }, [siteConfig.studioSubtitle, siteConfig.studioTitle])
 
-  const applyIncomingSiteConfig = React.useCallback(
-    (incoming?: Partial<RelightSiteConfig>) => {
-      if (!incoming) return
-      const merged: RelightSiteConfig = {
-        ...DEFAULT_SITE_CONFIG,
-        ...incoming,
+  const applyIncomingSiteConfig = React.useCallback((incoming?: Partial<RelightSiteConfig>) => {
+    if (!incoming) return
+    const merged: RelightSiteConfig = {
+      ...DEFAULT_SITE_CONFIG,
+      ...incoming,
+    }
+    setSiteConfig(merged)
+    setResolution((prev) => {
+      if (!merged.allow4k && prev === '4K') return '2K'
+      if (!userTouchedResolutionRef.current) {
+        return merged.defaultResolution
       }
-      setSiteConfig(merged)
-      setResolution((prev) => {
-        if (!merged.allow4k && prev === '4K') return '2K'
-        if (!userTouchedResolution) {
-          return merged.defaultResolution
-        }
-        return prev
-      })
-    },
-    [userTouchedResolution]
-  )
+      return prev
+    })
+  }, [])
 
   const resetView = React.useCallback(() => {
     panStartRef.current = null
@@ -369,7 +366,21 @@ export function RelightStandaloneApp() {
         setHistoryRetentionDays(data.retentionDays)
       }
       if (Array.isArray(data.items)) {
-        setHistoryItems(data.items)
+        const nextItems = data.items
+        setHistoryItems((prev) => {
+          if (
+            prev.length === nextItems.length &&
+            prev.every(
+              (item, idx) =>
+                item.id === nextItems[idx]?.id &&
+                item.afterUrl === nextItems[idx]?.afterUrl &&
+                item.beforeUrl === nextItems[idx]?.beforeUrl
+            )
+          ) {
+            return prev
+          }
+          return nextItems
+        })
       }
     } catch (err) {
       if (!quiet) {
@@ -1166,10 +1177,7 @@ export function RelightStandaloneApp() {
                 type="button"
                 disabled={processing && stage !== item.id}
                 className={`rs-desktop-tab${stage === item.id ? ' is-active' : ''}`}
-                onClick={() => {
-                  setStage(item.id)
-                  if (item.id === 'history') void loadHistory(true)
-                }}
+                onClick={() => setStage(item.id)}
               >
                 <span>{item.label}</span>
                 {item.badge !== undefined && <span className="rs-tab-count rs-num">{item.badge}</span>}
@@ -1746,7 +1754,7 @@ export function RelightStandaloneApp() {
                             className={`rs-seg-btn rs-num${resolution === opt.id ? ' is-active' : ''}`}
                             disabled={processing}
                             onClick={() => {
-                              setUserTouchedResolution(true)
+                              userTouchedResolutionRef.current = true
                               setResolution(opt.id)
                             }}
                           >
@@ -1935,10 +1943,7 @@ export function RelightStandaloneApp() {
             disabled={processing && stage !== item.id}
             className={`rs-bottom-nav-item${stage === item.id ? ' is-active' : ''}`}
             aria-current={stage === item.id ? 'page' : undefined}
-            onClick={() => {
-              setStage(item.id)
-              if (item.id === 'history') void loadHistory(true)
-            }}
+            onClick={() => setStage(item.id)}
           >
             <span className="rs-bottom-nav-icon">
               {item.icon}

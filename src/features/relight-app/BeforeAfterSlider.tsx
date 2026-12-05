@@ -16,27 +16,6 @@ interface BeforeAfterSliderProps {
   ariaLabel?: string
 }
 
-function preloadAndDecode(src: string): Promise<void> {
-  if (!src) return Promise.resolve()
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.decoding = 'async'
-    const finish = () => {
-      if (typeof img.decode === 'function') {
-        void img.decode().catch(() => { }).finally(resolve)
-      } else {
-        resolve()
-      }
-    }
-    img.onload = finish
-    img.onerror = () => resolve()
-    img.src = src
-    if (img.complete && img.naturalWidth > 0) {
-      finish()
-    }
-  })
-}
-
 export function BeforeAfterSlider({
   beforeSrc,
   afterSrc,
@@ -54,17 +33,20 @@ export function BeforeAfterSlider({
   const [internalPos, setInternalPos] = React.useState(position ?? 52)
   const [inView, setInView] = React.useState(!lazy)
   const pairKey = `${beforeSrc}||${afterSrc}`
-  const [readyKey, setReadyKey] = React.useState('')
-  const isReady = readyKey === pairKey
+  const [loadedBeforeKey, setLoadedBeforeKey] = React.useState('')
+  const [loadedAfterKey, setLoadedAfterKey] = React.useState('')
+  const isReady = loadedBeforeKey === pairKey && loadedAfterKey === pairKey
   const containerRef = React.useRef<HTMLDivElement>(null)
+  const beforeImgRef = React.useRef<HTMLImageElement>(null)
+  const afterImgRef = React.useRef<HTMLImageElement>(null)
   const draggingPointerId = React.useRef<number | null>(null)
 
   React.useEffect(() => {
     if (!lazy || inView) return
     const el = containerRef.current
     if (!el || typeof IntersectionObserver === 'undefined') {
-      setInView(true)
-      return
+      const raf = window.requestAnimationFrame(() => setInView(true))
+      return () => window.cancelAnimationFrame(raf)
     }
     const observer = new IntersectionObserver(
       (entries) => {
@@ -73,7 +55,7 @@ export function BeforeAfterSlider({
           observer.disconnect()
         }
       },
-      { rootMargin: '250px' }
+      { rootMargin: '200px' }
     )
     observer.observe(el)
     return () => observer.disconnect()
@@ -81,16 +63,12 @@ export function BeforeAfterSlider({
 
   React.useEffect(() => {
     if (!inView) return
-    let cancelled = false
-    void Promise.all([preloadAndDecode(beforeSrc), preloadAndDecode(afterSrc)]).then(() => {
-      if (!cancelled) {
-        setReadyKey(pairKey)
-      }
+    const raf = window.requestAnimationFrame(() => {
+      if (beforeImgRef.current?.complete) setLoadedBeforeKey(pairKey)
+      if (afterImgRef.current?.complete) setLoadedAfterKey(pairKey)
     })
-    return () => {
-      cancelled = true
-    }
-  }, [beforeSrc, afterSrc, pairKey, inView])
+    return () => window.cancelAnimationFrame(raf)
+  }, [inView, pairKey])
 
   const currentPos = position !== undefined ? position : internalPos
 
@@ -186,18 +164,26 @@ export function BeforeAfterSlider({
       {inView && (
         <>
           <img
+            ref={beforeImgRef}
             src={beforeSrc}
             alt={beforeLabel}
             className="rs-compare-img"
-            decoding="sync"
+            loading={lazy ? 'lazy' : 'eager'}
+            decoding="async"
             draggable={false}
+            onLoad={() => setLoadedBeforeKey(pairKey)}
+            onError={() => setLoadedBeforeKey(pairKey)}
           />
           <img
+            ref={afterImgRef}
             src={afterSrc}
             alt={afterLabel}
             className="rs-compare-img rs-compare-after"
-            decoding="sync"
+            loading={lazy ? 'lazy' : 'eager'}
+            decoding="async"
             draggable={false}
+            onLoad={() => setLoadedAfterKey(pairKey)}
+            onError={() => setLoadedAfterKey(pairKey)}
             style={{
               opacity: isReady ? blendOpacity : 0,
               clipPath: `inset(0 0 0 ${currentPos}%)`,

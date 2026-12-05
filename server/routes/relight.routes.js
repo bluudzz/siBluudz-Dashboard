@@ -1010,17 +1010,19 @@ export function createRelightPublicRouter(deps = {}) {
     }
 
     try {
-      const rawContent = await readFile(path.join(historyDir, filename))
+      const localPath = path.join(historyDir, filename)
+      const rawContent = await readFile(localPath)
       if (side === 'after' && hasUnwantedImageMetadata(rawContent)) {
         const cleaned = await stripImageMetadataBuffer(rawContent)
+        await writeFile(localPath, cleaned.buffer).catch(() => {})
         res.setHeader('Content-Type', cleaned.mimeType)
-        res.setHeader('Cache-Control', 'private, max-age=3600')
+        res.setHeader('Cache-Control', 'private, max-age=604800, immutable')
         res.setHeader('X-Content-Type-Options', 'nosniff')
         res.end(cleaned.buffer)
         return
       }
       res.setHeader('Content-Type', mimeType || 'image/png')
-      res.setHeader('Cache-Control', 'private, max-age=3600')
+      res.setHeader('Cache-Control', 'private, max-age=604800, immutable')
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.end(rawContent)
     } catch {
