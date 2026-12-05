@@ -176,8 +176,6 @@ test('Cloudflare R2 storage uploads, presigns, serves CDN URLs, migrates local h
           height: 16,
           bytes: dirtyAfterBuf.length,
           format: 'png',
-          requestedResolution: '2K',
-          resolutionMatched: true,
         },
       }),
     })
@@ -359,7 +357,6 @@ test('Cloudflare R2 storage uploads, presigns, serves CDN URLs, migrates local h
       sourceImage: cleanSourceUri,
       sourceName: 'sunset.png',
       settings: { preset: 'slow_shutter', intensity: 'strong' },
-      resolution: '2K',
     }),
   })
   assert.equal(procRes.status, 200)

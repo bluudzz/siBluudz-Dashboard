@@ -48,13 +48,10 @@ test('every lighting control reaches the active recipe without contradictory opt
   assert.match(buildRelightPrompt({ intensity: 'medium' }), /SUBJECT EXPOSURE: \+0\.5 to \+1 EV/)
 })
 
-test('native resolution changes only the dimension rules, and long user guidance is not truncated', () => {
-  for (const resolution of ['1K', '2K', '4K'] as const) {
-    const prompt = buildRelightPrompt({ preset: 'backlit_rim', temperature: 'cool', pattern: 'blinds', direction: 'left' }, 'x'.repeat(4000), resolution)
-    assert.match(prompt, new RegExp(`native ${resolution}`))
-    assert.doesNotMatch(prompt, /Dimensi gambar tidak berubah|Pertahankan rasio aspek serta dimensi asli|Pertahankan dimensi piksel asli/)
-    assert.ok(prompt.includes('x'.repeat(4000)))
-    assert.ok(prompt.length < 32000)
-    assert.equal(section(prompt, '7.'), section(relightMasterPromptV3, '7.'))
-  }
+test('prompt preserves original pixel dimension rules and long user guidance is not truncated', () => {
+  const prompt = buildRelightPrompt({ preset: 'backlit_rim', temperature: 'cool', pattern: 'blinds', direction: 'left' }, 'x'.repeat(4000))
+  assert.match(prompt, /Preserve original pixel dimensions, orientation and aspect ratio/)
+  assert.ok(prompt.includes('x'.repeat(4000)))
+  assert.ok(prompt.length < 32000)
+  assert.equal(section(prompt, '7.'), section(relightMasterPromptV3, '7.'))
 })

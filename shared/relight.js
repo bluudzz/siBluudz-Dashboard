@@ -78,8 +78,7 @@ const lightingTargets = {
   smart_hdr: 'Color grade natural kaya dengan hijau mendalam, highlight hangat golden-hour yang lembut, langit biru bersih, warna kulit akurat, bayangan netral tanpa cast oranye/kuning, serta dynamic range, kontras lokal, tekstur, dan detail fotorealistik khas iPhone 17 Pro Smart HDR.',
 }
 
-export function buildRelightPrompt(input = {}, instructions = '', resolution) {
-  if (resolution !== undefined && !['1K', '2K', '4K'].includes(resolution)) throw new Error('Resolusi harus 1K, 2K, atau 4K.')
+export function buildRelightPrompt(input = {}, instructions = '') {
   const settings = normalizeRelightSettings(input)
   if (typeof instructions !== 'string' || instructions.length > 4000) throw new Error('Arahan tambahan maksimal 4000 karakter.')
   const preset = relightPresets.find(item => item.id === settings.preset)
@@ -95,9 +94,7 @@ export function buildRelightPrompt(input = {}, instructions = '', resolution) {
     motionGuide,
     'Kontrol arah, intensitas, warna, karakter dan pola bayangan yang dipilih menggantikan default pencahayaan preset. Kontrol tidak mengubah aturan preservasi isi, identitas atau informasi.',
   ].filter(Boolean).join('\n\n')
-  const output = resolution
-    ? `Generate at native ${resolution} output resolution. Preserve original orientation and aspect ratio, normalized object positions, framing and geometry. Resolusi pilihan menggantikan hanya batas dimensi piksel asli. Jangan crop, stretch, atau membuat detail sintetis untuk memperbesar preview.`
-    : 'Preserve original pixel dimensions, orientation and aspect ratio. Do not crop, resize, upscale or downscale.'
+  const output = 'Preserve original pixel dimensions, orientation and aspect ratio. Do not crop, resize, upscale or downscale.'
   const block = (heading, content) => `### ${heading}\n\n${content}\n\n---\n\n`
   const genericLight = text => text.replace(/\bflash\b/gi, 'cahaya utama').replace(/strobist/gi, preset.label)
   const body = relightMasterPromptV3.split(/(?=^### )/m).map(original => {
@@ -136,9 +133,5 @@ export function buildRelightPrompt(input = {}, instructions = '', resolution) {
     if (!original.startsWith('### ')) return original.replace(/^## PROFESSIONAL STROBIST FLASH.*$/m, `## ${preset.label.toUpperCase()} - VISIBLE LIGHTING TRANSFORMATION & STRICT ORIGINAL IMAGE PRESERVATION`)
     return original
   }).join('')
-  if (!resolution) return body
   return body
-    .replace('- Resolusi dan dimensi piksel.\n', '')
-    .replace('- Pertahankan dimensi piksel asli, orientasi, framing, dan rasio aspek jika perangkat memungkinkan.', `- ${output}`)
-    .replace('- Dimensi gambar tidak berubah.', '- Dimensi hasil sesuai resolusi pilihan; orientasi dan rasio aspek sumber dipertahankan.')
 }

@@ -181,7 +181,6 @@ export async function runImageEditNode({ node, input }, user, { editImpl = reque
   if (!config.apiKey) throw new Error('Hubungkan API Key 9router sebelum mengedit gambar dengan AI.')
   const model = String(node.data.model || getSetting('ninerouter_image_model', '')).trim()
   if (!model) throw new Error('Pilih model gambar 9router pada node Edit & Olah Gambar.')
-  const resolution = ['1K', '2K', '4K'].includes(String(node.data.resolution || '')) ? String(node.data.resolution) : undefined
   const tier = user.tier || (user.role === 'admin' ? 'pro' : 'free')
   const limit = user.ai_daily_limit ?? (tier === 'pro' ? config.proDailyLimit : config.freeDailyLimit)
 
@@ -199,7 +198,7 @@ export async function runImageEditNode({ node, input }, user, { editImpl = reque
     const source = await loadSourceImage(user.id, item.json, '', { fetchImpl, signal })
     const normalizedJpeg = await sharp(source.buffer, { limitInputPixels: 40_000_000 }).rotate().jpeg({ quality: 92 }).toBuffer()
     const sceneImage = `data:image/jpeg;base64,${normalizedJpeg.toString('base64')}`
-    const edited = await editImpl({ baseUrl: config.baseUrl, apiKey: config.apiKey, model, sceneImage, prompt, resolution })
+    const edited = await editImpl({ baseUrl: config.baseUrl, apiKey: config.apiKey, model, sceneImage, prompt })
     const stored = await storeDecodedOrUrl(user.id, edited.image, storeImage)
     db.prepare('insert into ai_usage_logs (id,user_id,prompt_tokens,completion_tokens,model,type) values (?,?,?,?,?,?)').run(randomUUID(), user.id, 0, 0, model, 'workflow_image_edit')
     output.push({

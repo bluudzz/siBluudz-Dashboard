@@ -62,13 +62,6 @@ export const PRODUCT_SWAP_SCALE = [
   },
 ]
 
-export const PRODUCT_SWAP_RESOLUTIONS = [
-  { id: '', label: 'Otomatis' },
-  { id: '1K', label: '1K' },
-  { id: '2K', label: '2K' },
-  { id: '4K', label: '4K' },
-]
-
 export const PRODUCT_SWAP_QUICK_CHIPS = [
   { label: 'Jaga logo & teks', text: 'Jaga bentuk logo, tulisan label, dan warna kemasan asli tetap tajam terbaca.' },
   { label: 'Hapus objek lama bersih', text: 'Hapus seluruh sisa objek lama di latar referensi tanpa meninggalkan bekas.' },
@@ -104,7 +97,7 @@ export function normalizeProductSwapSettings(input = {}) {
   return { scenario, fidelity, scale }
 }
 
-export function buildProductSwapPrompt(settings = {}, instructions = '', resolution) {
+export function buildProductSwapPrompt(settings = {}, instructions = '') {
   if (typeof instructions !== 'string') {
     throw new Error('Arahan penggantian produk harus berupa teks.')
   }
@@ -142,7 +135,6 @@ export function buildProductSwapPrompt(settings = {}, instructions = '', resolut
         'Zero distortion, zero garbled label text, zero AI haze or halo cutouts',
       ],
     },
-    ...(resolution ? { output_target: `Native ${resolution} high-resolution composite preserving Image 1 aspect ratio.` } : {}),
     ...(cleanInstructions ? { user_guidance: cleanInstructions } : {}),
   }
 

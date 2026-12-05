@@ -2,7 +2,6 @@ import {
   defaultRelightSettings,
   relightOptions,
   relightPresets,
-  type RelightResolution,
   type RelightSettings,
 } from '../../../shared/relight.js'
 
@@ -15,19 +14,12 @@ const OPTION_ID_SETS = {
   direction: new Set(relightOptions.direction.map((item) => item.id)),
 } as const
 
-export type StudioResolutionChoice = 'auto' | Exclude<RelightResolution, '1K'>
-
-export function restoreHistoryEditorState(
-  item: {
-    preset?: string
-    settings?: Partial<RelightSettings> | null
-    resolution?: string
-    instructions?: string
-  },
-  allow4k: boolean
-): {
+export function restoreHistoryEditorState(item: {
+  preset?: string
+  settings?: Partial<RelightSettings> | null
+  instructions?: string
+}): {
   settings: RelightSettings
-  resolution: StudioResolutionChoice
   instructions: string
 } {
   const rawSettings = item.settings && typeof item.settings === 'object' ? item.settings : {}
@@ -52,16 +44,9 @@ export function restoreHistoryEditorState(
     direction: pickOption('direction'),
   }
 
-  const resolution: StudioResolutionChoice =
-    item.resolution === '4K' && allow4k
-      ? '4K'
-      : item.resolution === '2K' || (item.resolution === '4K' && !allow4k)
-        ? '2K'
-        : 'auto'
-
   const instructions = typeof item.instructions === 'string' ? item.instructions : ''
 
-  return { settings, resolution, instructions }
+  return { settings, instructions }
 }
 
 export interface ComparableRelightUser {
@@ -87,8 +72,6 @@ export interface ComparableSiteConfig {
   announcement: string
   supportUrl: string
   supportLabel: string
-  defaultResolution: 'auto' | '2K' | '4K'
-  allow4k: boolean
   allowSelfPasswordChange: boolean
   maintenanceMode: boolean
 }
@@ -141,8 +124,6 @@ export function areSiteConfigsEqual(a: ComparableSiteConfig, b: ComparableSiteCo
     a.announcement === b.announcement &&
     a.supportUrl === b.supportUrl &&
     a.supportLabel === b.supportLabel &&
-    a.defaultResolution === b.defaultResolution &&
-    a.allow4k === b.allow4k &&
     a.allowSelfPasswordChange === b.allowSelfPasswordChange &&
     a.maintenanceMode === b.maintenanceMode
   )

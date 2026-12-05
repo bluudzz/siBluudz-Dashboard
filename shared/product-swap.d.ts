@@ -1,7 +1,6 @@
 export type ProductSwapScenario = 'exact_replace' | 'handheld' | 'tabletop' | 'apparel'
 export type ProductSwapFidelity = 'strict' | 'balanced'
 export type ProductSwapScale = 'match_reference' | 'prominent' | 'natural'
-export type ProductSwapResolution = '' | '1K' | '2K' | '4K'
 
 export interface ProductSwapSettings {
   scenario: ProductSwapScenario
@@ -28,11 +27,6 @@ export const PRODUCT_SWAP_SCALE: ReadonlyArray<{
   directive: string
 }>
 
-export const PRODUCT_SWAP_RESOLUTIONS: ReadonlyArray<{
-  id: ProductSwapResolution
-  label: string
-}>
-
 export const PRODUCT_SWAP_QUICK_CHIPS: ReadonlyArray<{
   label: string
   text: string
@@ -43,6 +37,5 @@ export const defaultProductSwapSettings: ProductSwapSettings
 export function normalizeProductSwapSettings(input?: Partial<ProductSwapSettings> | null): ProductSwapSettings
 export function buildProductSwapPrompt(
   settings?: Partial<ProductSwapSettings> | null,
-  instructions?: string,
-  resolution?: '1K' | '2K' | '4K'
+  instructions?: string
 ): string

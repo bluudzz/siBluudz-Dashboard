@@ -12,5 +12,4 @@ export const relightOptions: Record<Exclude<keyof RelightSettings, 'preset'>, Re
 export const defaultRelightSettings: RelightSettings
 export const RELIGHT_PROMPT_VERSION: 'universal-master-v3'
 export function normalizeRelightSettings(input?: Partial<RelightSettings>): RelightSettings
-export type RelightResolution = '1K' | '2K' | '4K'
-export function buildRelightPrompt(input?: Partial<RelightSettings>, instructions?: string, resolution?: RelightResolution): string
+export function buildRelightPrompt(input?: Partial<RelightSettings>, instructions?: string): string

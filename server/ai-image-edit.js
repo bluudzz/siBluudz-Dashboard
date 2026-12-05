@@ -67,8 +67,7 @@ async function readImageStream(response) {
   return image
 }
 
-export async function requestImageEdit({ baseUrl, apiKey, model, sceneImage, productImage, prompt, resolution, quality }) {
-  if (resolution !== undefined && !['1K', '2K', '4K'].includes(resolution)) throw providerError('Resolusi harus 1K, 2K, atau 4K.', 400)
+export async function requestImageEdit({ baseUrl, apiKey, model, sceneImage, productImage, prompt, quality }) {
   if (quality !== undefined && !['low', 'medium', 'high', 'auto'].includes(quality)) throw providerError('Kualitas gambar tidak valid.', 400)
   if (typeof sceneImage !== 'string' || !/^data:image\//.test(sceneImage)) throw providerError('Foto sumber wajib diunggah.', 400)
   let metadata
@@ -88,7 +87,6 @@ export async function requestImageEdit({ baseUrl, apiKey, model, sceneImage, pro
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', Accept: 'text/event-stream, application/json' },
     body: JSON.stringify({
       model, prompt, n: 1, stream: true, output_format: 'png', response_format: 'b64_json', image_detail: 'high', aspect_ratio: aspectRatio,
-      ...(resolution ? { image_size: resolution } : {}),
       ...(quality ? { quality } : {}),
       // Sending both image and images duplicates the source in 9router's adapters.
       ...(productImage ? { images: [sceneImage, productImage] } : { image: sceneImage }),
@@ -113,22 +111,14 @@ export async function requestImageEdit({ baseUrl, apiKey, model, sceneImage, pro
   }
   if (!image) throw providerError('Model tidak mengembalikan gambar hasil edit. Periksa model dan status provider gambar di 9router.')
   let output = null
-  let warning
   if (image.startsWith('data:image/')) {
     try {
       const buffer = Buffer.from(image.slice(image.indexOf(',') + 1), 'base64')
       const { width, height, format } = await sharp(buffer, { limitInputPixels: 40000000 }).metadata()
       if (width && height) {
-        // Gemini's aspect-ratio presets vary in dimensions; compare pixel area to the requested tier.
-        const minimumPixels = resolution ? (Number.parseInt(resolution) * 1024) ** 2 * 0.75 : 0
-        output = { width, height, bytes: buffer.length, format, requestedResolution: resolution || null, resolutionMatched: resolution ? width * height >= minimumPixels : null }
+        output = { width, height, bytes: buffer.length, format }
       }
     } catch { /* URL and undecodable legacy responses remain usable without a verified size. */ }
   }
-  if (resolution && !output?.resolutionMatched) {
-    warning = output
-      ? `Resolusi ${resolution} diminta, tetapi provider mengembalikan ${output.width} × ${output.height} piksel. Hasil tidak diperbesar otomatis. Periksa dukungan resolusi dan adapter 9router.`
-      : `Resolusi ${resolution} diminta, tetapi ukuran gambar dari provider belum dapat diverifikasi.`
-  }
-  return { image, model, output, ...(warning ? { warning } : {}) }
+  return { image, model, output }
 }

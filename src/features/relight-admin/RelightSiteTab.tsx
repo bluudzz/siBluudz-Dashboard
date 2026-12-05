@@ -94,11 +94,11 @@ export function RelightSiteTab({
             </div>
           )}
 
-          {/* 1. Mesin AI, Kuota & Resolusi */}
+          {/* 1. Mesin AI & Kuota */}
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-foreground">1. Mesin AI, Kuota &amp; Resolusi</h3>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="grid gap-1.5 sm:col-span-1">
+            <h3 className="text-sm font-semibold text-foreground">1. Mesin AI &amp; Kuota</h3>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-1.5">
                 <label className="text-xs font-semibold text-foreground">Model Gambar 9router</label>
                 <select
                   value={imageModelDraft}
@@ -125,24 +125,6 @@ export function RelightSiteTab({
                   value={defaultLimitDraft}
                   onChange={(e) => setDefaultLimitDraft(e.target.value)}
                 />
-              </div>
-
-              <div className="grid gap-1.5">
-                <label className="text-xs font-semibold text-foreground">Resolusi Default Editor</label>
-                <select
-                  value={siteDraft.defaultResolution}
-                  onChange={(e) =>
-                    setSiteDraft((prev) => ({
-                      ...prev,
-                      defaultResolution: e.target.value as 'auto' | '2K' | '4K',
-                    }))
-                  }
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
-                >
-                  <option value="auto">Otomatis</option>
-                  <option value="2K">2K</option>
-                  {siteDraft.allow4k && <option value="4K">4K</option>}
-                </select>
               </div>
             </div>
           </div>
@@ -221,27 +203,6 @@ export function RelightSiteTab({
           <div className="space-y-3 border-t border-border/70 pt-5">
             <h3 className="text-sm font-semibold text-foreground">3. Kebijakan Fitur &amp; Keamanan Akun</h3>
             <div className="grid gap-3">
-              <label className="flex items-start justify-between gap-4 rounded-lg border border-border/80 bg-background/40 p-3.5 cursor-pointer hover:bg-muted/30 transition-colors">
-                <div>
-                  <div className="text-sm font-semibold text-foreground">Izinkan Output Resolusi 4K</div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Jika dimatikan, pengguna hanya dapat memilih Otomatis atau 2K di Studio Editor.
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={siteDraft.allow4k}
-                  onChange={(e) =>
-                    setSiteDraft((prev) => ({
-                      ...prev,
-                      allow4k: e.target.checked,
-                      defaultResolution: !e.target.checked && prev.defaultResolution === '4K' ? '2K' : prev.defaultResolution,
-                    }))
-                  }
-                  className="mt-1 h-4 w-4 accent-primary"
-                />
-              </label>
-
               <label className="flex items-start justify-between gap-4 rounded-lg border border-border/80 bg-background/40 p-3.5 cursor-pointer hover:bg-muted/30 transition-colors">
                 <div>
                   <div className="text-sm font-semibold text-foreground">Izinkan Pengguna Ganti Kata Sandi Mandiri</div>

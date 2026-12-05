@@ -85,8 +85,6 @@ export const DEFAULT_SITE_DRAFT: RelightSiteConfig = {
   announcement: '',
   supportUrl: '',
   supportLabel: 'Hubungi Admin',
-  defaultResolution: 'auto',
-  allow4k: true,
   allowSelfPasswordChange: true,
   maintenanceMode: false,
 }

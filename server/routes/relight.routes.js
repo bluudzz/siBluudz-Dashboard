@@ -82,8 +82,6 @@ const DEFAULT_RELIGHT_SITE_CONFIG = {
   announcement: '',
   supportUrl: '',
   supportLabel: 'Hubungi Admin',
-  defaultResolution: 'auto',
-  allow4k: true,
   allowSelfPasswordChange: true,
   maintenanceMode: false,
 }
@@ -121,8 +119,6 @@ function getRelightSiteConfig() {
   const cleanHeadline = String(saved.loginHeadline ?? DEFAULT_RELIGHT_SITE_CONFIG.loginHeadline).trim().slice(0, 120)
   const cleanSupportLabel = String(saved.supportLabel ?? DEFAULT_RELIGHT_SITE_CONFIG.supportLabel).trim().slice(0, 40)
   const supportUrl = sanitizeSupportUrl(saved.supportUrl) || ''
-  const defaultResolution = ['auto', '2K', '4K'].includes(saved.defaultResolution) ? saved.defaultResolution : 'auto'
-  const allow4k = saved.allow4k !== false
   return {
     studioTitle: cleanTitle || DEFAULT_RELIGHT_SITE_CONFIG.studioTitle,
     studioSubtitle: cleanSubtitle,
@@ -130,8 +126,6 @@ function getRelightSiteConfig() {
     announcement: String(saved.announcement ?? '').trim().slice(0, 280),
     supportUrl,
     supportLabel: cleanSupportLabel || DEFAULT_RELIGHT_SITE_CONFIG.supportLabel,
-    defaultResolution: !allow4k && defaultResolution === '4K' ? '2K' : defaultResolution,
-    allow4k,
     allowSelfPasswordChange: saved.allowSelfPasswordChange !== false,
     maintenanceMode: Boolean(saved.maintenanceMode),
   }
@@ -164,18 +158,6 @@ function updateRelightSiteConfig(patch = {}) {
       throw new Error('Link kontak admin harus berupa URL https:// atau mailto: yang valid.')
     }
     next.supportUrl = sanitized
-  }
-  if (typeof patch.allow4k === 'boolean') {
-    next.allow4k = patch.allow4k
-  }
-  if (patch.defaultResolution !== undefined) {
-    if (!['auto', '2K', '4K'].includes(patch.defaultResolution)) {
-      throw new Error('Resolusi default harus auto, 2K, atau 4K.')
-    }
-    next.defaultResolution = patch.defaultResolution
-  }
-  if (!next.allow4k && next.defaultResolution === '4K') {
-    next.defaultResolution = '2K'
   }
   if (typeof patch.allowSelfPasswordChange === 'boolean') {
     next.allowSelfPasswordChange = patch.allowSelfPasswordChange
@@ -835,14 +817,7 @@ export function createRelightPublicRouter(deps = {}) {
         sourceName = '',
         settings = {},
         instructions = '',
-        resolution: requestedResolution,
       } = req.body || {}
-      if (requestedResolution !== undefined && !['1K', '2K', '4K'].includes(requestedResolution)) {
-        return res.status(400).json({ error: 'Resolusi harus 1K, 2K, atau 4K.' })
-      }
-      if (!siteConfig.allow4k && requestedResolution === '4K') {
-        return res.status(400).json({ error: 'Resolusi 4K sedang dinonaktifkan oleh administrator.' })
-      }
       if (typeof sourceImage !== 'string' || !/^data:image\/(png|jpe?g|webp);base64,/.test(sourceImage)) {
         return res.status(400).json({ error: 'Unggah foto sumber PNG, JPG, atau WEBP.' })
       }
@@ -856,7 +831,7 @@ export function createRelightPublicRouter(deps = {}) {
       let sourceMetadata
       try {
         normalizedSettings = normalizeRelightSettings(settings)
-        prompt = buildRelightPrompt(normalizedSettings, instructions, requestedResolution)
+        prompt = buildRelightPrompt(normalizedSettings, instructions)
         const encoded = sourceImage.slice(sourceImage.indexOf(',') + 1)
         if (encoded.length > 8 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
           throw new Error('Foto sumber tidak valid atau melebihi 6 MB.')
@@ -878,28 +853,20 @@ export function createRelightPublicRouter(deps = {}) {
       }
 
       const activeModel = await resolveActiveRelightImageModel(deps)
-
-      const resolution = /^(ag|antigravity)\/gemini-.*image/i.test(activeModel)
-        ? requestedResolution === '4K'
-          ? '4K'
-          : '2K'
-        : requestedResolution
       const quality = /^(cx|codex)\//i.test(activeModel) ? 'high' : undefined
 
-      const { image, model: usedModel, output, warning } = deps.callImageEdit
+      const { image, model: usedModel, output } = deps.callImageEdit
         ? await deps.callImageEdit({
             ...config,
             sceneImage: sourceImage,
             prompt,
             model: activeModel,
-            resolution,
             quality,
           })
         : await callNineRouterImageEdit({
             sceneImage: sourceImage,
             prompt,
             model: activeModel,
-            resolution,
             quality,
           })
 
@@ -924,7 +891,7 @@ export function createRelightPublicRouter(deps = {}) {
         req.relightUser.id,
         normalizedSettings.preset,
         usedModel || activeModel,
-        resolution || ''
+        ''
       )
 
       let historyItem = null
@@ -934,7 +901,7 @@ export function createRelightPublicRouter(deps = {}) {
           userId: req.relightUser.id,
           settings: normalizedSettings,
           instructions,
-          resolution: resolution || '',
+          resolution: '',
           model: usedModel || activeModel,
           sourceName: typeof sourceName === 'string' ? sourceName.trim().slice(0, 140) : '',
           sourceBuffer,
@@ -956,7 +923,6 @@ export function createRelightPublicRouter(deps = {}) {
         promptVersion: RELIGHT_PROMPT_VERSION,
         output: cleanOutput,
         ...(historyItem ? { historyItem } : {}),
-        ...(warning ? { warning } : {}),
         usage: {
           usageToday: updatedUsageToday,
           usageTotal: updatedUsageTotal,
@@ -1522,9 +1488,8 @@ export function createRelightAdminRouter(deps = {}) {
 
     try {
       const activeModel = await resolveActiveRelightImageModel(deps)
-      const resolution = /^(ag|antigravity)\/gemini-.*image/i.test(activeModel) ? '2K' : undefined
       const quality = /^(cx|codex)\//i.test(activeModel) ? 'high' : undefined
-      const prompt = buildRelightPrompt({ ...defaultRelightSettings, preset: presetId }, '', resolution)
+      const prompt = buildRelightPrompt({ ...defaultRelightSettings, preset: presetId }, '')
 
       const { image, model: usedModel } = deps.callImageEdit
         ? await deps.callImageEdit({
@@ -1532,14 +1497,12 @@ export function createRelightAdminRouter(deps = {}) {
             sceneImage,
             prompt,
             model: activeModel,
-            resolution,
             quality,
           })
         : await callNineRouterImageEdit({
             sceneImage,
             prompt,
             model: activeModel,
-            resolution,
             quality,
           })
 

@@ -41,13 +41,11 @@ test('areSiteConfigsEqual and areHeroSamplesEqual prevent reference churn on ide
     announcement: '',
     supportUrl: '',
     supportLabel: 'Hubungi Admin',
-    defaultResolution: 'auto',
-    allow4k: true,
     allowSelfPasswordChange: true,
     maintenanceMode: false,
   }
   assert.equal(areSiteConfigsEqual(cfg, { ...cfg }), true)
-  assert.equal(areSiteConfigsEqual(cfg, { ...cfg, allow4k: false }), false)
+  assert.equal(areSiteConfigsEqual(cfg, { ...cfg, maintenanceMode: true }), false)
 
   const hero = { label: 'Strobist', beforeUrl: '/a.jpg', afterUrl: '/b.jpg' }
   assert.equal(areHeroSamplesEqual(hero, { ...hero }), true)

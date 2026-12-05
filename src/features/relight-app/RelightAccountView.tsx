@@ -21,8 +21,6 @@ export interface RelightSiteConfig {
   announcement: string
   supportUrl: string
   supportLabel: string
-  defaultResolution: 'auto' | '2K' | '4K'
-  allow4k: boolean
   allowSelfPasswordChange: boolean
   maintenanceMode: boolean
 }

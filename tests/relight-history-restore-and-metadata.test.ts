@@ -41,24 +41,20 @@ function makeWebpChunk(id: string, payload: Buffer): Buffer {
   return Buffer.concat([header, payload, pad])
 }
 
-test('restoreHistoryEditorState restores exact generate settings, resolution, and long instructions', () => {
+test('restoreHistoryEditorState restores exact generate settings and long instructions', () => {
   const longInstructions = 'Fokuskan rim light hangat di sisi kanan rambut. '.repeat(40).trim()
-  const restored = restoreHistoryEditorState(
-    {
+  const restored = restoreHistoryEditorState({
+    preset: 'slow_shutter',
+    settings: {
       preset: 'slow_shutter',
-      settings: {
-        preset: 'slow_shutter',
-        intensity: 'strong',
-        temperature: 'warm',
-        shadows: 'hard',
-        pattern: 'blinds',
-        direction: 'right',
-      },
-      resolution: '4K',
-      instructions: longInstructions,
+      intensity: 'strong',
+      temperature: 'warm',
+      shadows: 'hard',
+      pattern: 'blinds',
+      direction: 'right',
     },
-    true
-  )
+    instructions: longInstructions,
+  })
 
   assert.deepEqual(restored.settings, {
     preset: 'slow_shutter',
@@ -68,29 +64,23 @@ test('restoreHistoryEditorState restores exact generate settings, resolution, an
     pattern: 'blinds',
     direction: 'right',
   })
-  assert.equal(restored.resolution, '4K')
   assert.equal(restored.instructions, longInstructions)
 
-  const clamped = restoreHistoryEditorState(
-    {
-      preset: 'softbox',
-      settings: {
-        intensity: 'subtle' as 'medium',
-        temperature: 'cool',
-        direction: 'left',
-      },
-      resolution: '4K',
-      instructions: '',
+  const clamped = restoreHistoryEditorState({
+    preset: 'softbox',
+    settings: {
+      intensity: 'subtle' as 'medium',
+      temperature: 'cool',
+      direction: 'left',
     },
-    false
-  )
+    instructions: '',
+  })
   assert.equal(clamped.settings.preset, 'softbox')
   assert.equal(clamped.settings.intensity, 'medium')
   assert.equal(clamped.settings.temperature, 'cool')
   assert.equal(clamped.settings.direction, 'left')
   assert.equal(clamped.settings.shadows, 'normal')
   assert.equal(clamped.settings.pattern, 'none')
-  assert.equal(clamped.resolution, '2K')
 })
 
 test('stripImageMetadataBytes strips PNG AI/C2PA/EXIF/iCCP/text chunks while keeping valid PNG', async () => {

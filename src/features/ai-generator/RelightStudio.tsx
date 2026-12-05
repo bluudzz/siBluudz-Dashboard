@@ -22,7 +22,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { defaultRelightSettings, relightOptions, relightPresets } from '../../../shared/relight.js'
-import type { RelightResolution, RelightSettings } from '../../../shared/relight.js'
+import type { RelightSettings } from '../../../shared/relight.js'
 import { curateImageModels } from '../../../shared/model-catalog.js'
 import {
   canShareFile,
@@ -62,8 +62,6 @@ interface ImageOutput {
   height: number
   bytes: number
   format: string
-  requestedResolution: RelightResolution | null
-  resolutionMatched: boolean | null
 }
 
 interface RelightResult {
@@ -71,7 +69,6 @@ interface RelightResult {
   source: SourcePhoto
   model: string
   output: ImageOutput | null
-  warning?: string
 }
 
 const settingLabels: Record<Exclude<keyof RelightSettings, 'preset'>, string> = {
@@ -91,14 +88,6 @@ const presetIcons = {
   slow_shutter: Zap,
   smart_hdr: Aperture,
 }
-
-type ResolutionChoice = 'auto' | Exclude<RelightResolution, '1K'>
-
-const resolutionChoices: { id: ResolutionChoice; label: string }[] = [
-  { id: 'auto', label: 'Otomatis' },
-  { id: '2K', label: '2K' },
-  { id: '4K', label: '4K' },
-]
 
 const MIN_ZOOM = 1
 const MAX_ZOOM = 8
@@ -186,7 +175,6 @@ export function RelightStudio({
 }: Props) {
   const [source, setSource] = React.useState<SourcePhoto | null>(initialSource)
   const [settings, setSettings] = React.useState<RelightSettings>({ ...defaultRelightSettings })
-  const [resolution, setResolution] = React.useState<ResolutionChoice>('auto')
   const [instructions, setInstructions] = React.useState('')
   const [model, setModel] = React.useState(() => {
     try {
@@ -571,7 +559,6 @@ export function RelightStudio({
           settings,
           instructions,
           model: selectedModel,
-          ...(resolution !== 'auto' ? { resolution } : {}),
         }),
       })
       const data = await response.json().catch(() => {
@@ -586,7 +573,6 @@ export function RelightStudio({
         source,
         model: data.model,
         output: data.output || null,
-        warning: data.warning,
       })
       setComparePosition(50)
       setStrength(100)
@@ -857,24 +843,6 @@ export function RelightStudio({
                 <ChevronDown size={13} aria-hidden="true" />
               </div>
             </div>
-
-            <fieldset className="relight-choice-field relight-choice-wide" disabled={busy}>
-              <legend>Resolusi output</legend>
-              <div className="relight-segments">
-                {resolutionChoices.map((choice) => (
-                  <label key={choice.id}>
-                    <input
-                      type="radio"
-                      name="relight-resolution"
-                      value={choice.id}
-                      checked={resolution === choice.id}
-                      onChange={() => setResolution(choice.id)}
-                    />
-                    <span>{choice.label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
           </div>
 
           <label className="relight-instructions" htmlFor="relight-instructions">
@@ -1205,25 +1173,17 @@ export function RelightStudio({
 
         <div className="relight-canvas-footer">
           {result ? (
-            <>
-              {result.warning && (
-                <p className="ag-alert is-warning relight-footer-alert" role="status">
-                  <AlertTriangle size={14} aria-hidden="true" />
-                  <span>{result.warning}</span>
-                </p>
-              )}
-              <div className="relight-result-actions">
-                <button
-                  type="button"
-                  className="ag-primary-btn"
-                  disabled={busy || exporting}
-                  onClick={() => void handleDownloadResult()}
-                >
-                  <Download size={15} aria-hidden="true" />
-                  <span>{exporting ? 'Menyiapkan...' : 'Unduh'}</span>
-                </button>
-              </div>
-            </>
+            <div className="relight-result-actions">
+              <button
+                type="button"
+                className="ag-primary-btn"
+                disabled={busy || exporting}
+                onClick={() => void handleDownloadResult()}
+              >
+                <Download size={15} aria-hidden="true" />
+                <span>{exporting ? 'Menyiapkan...' : 'Unduh'}</span>
+              </button>
+            </div>
           ) : (
             <p className="relight-caption">
               {source

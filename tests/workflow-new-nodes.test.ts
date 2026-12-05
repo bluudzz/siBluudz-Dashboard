@@ -264,7 +264,7 @@ test('backend imageEdit (igFormat & aiEdit), aiVision, notify channels, and vide
   // 2. imageEdit aiEdit with mock editImpl
   const outPng = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#ffffff' } }).png().toBuffer()
   const aiEdited = await runImageEditNode({
-    node: node('ie2', 'imageEdit', { editMode: 'aiEdit', model: 'ag/gemini-3.1-flash-image', prompt: 'Make brighter', resolution: '1K' }),
+    node: node('ie2', 'imageEdit', { editMode: 'aiEdit', model: 'ag/gemini-3.1-flash-image', prompt: 'Make brighter' }),
     input: [{ json: { imagePreviewUrl: stored.previewUrl } }],
   }, { id: 'u1', role: 'admin' }, {
     editImpl: async () => ({ image: `data:image/png;base64,${outPng.toString('base64')}`, model: 'ag/gemini-3.1-flash-image', output: { width: 64, height: 64 } }),

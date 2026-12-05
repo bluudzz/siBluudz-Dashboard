@@ -56,7 +56,7 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
         return {
           image: mockResponseImage,
           model: 'ag/gemini-3.1-flash-image',
-          output: { width: 24, height: 24, bytes: samplePng.length, format: 'png', requestedResolution: '2K', resolutionMatched: true },
+          output: { width: 24, height: 24, bytes: samplePng.length, format: 'png' },
         }
       },
     })
@@ -77,8 +77,6 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
             height: 24,
             bytes: samplePng.length,
             format: 'png',
-            requestedResolution: '2K',
-            resolutionMatched: true,
           },
         }
       },
@@ -508,7 +506,7 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
     headers: { Cookie: 'sibluudz_session=main-admin-tok', Origin: origin },
   })
 
-  // Admin updates siteConfig (maintenanceMode + allow4k=false + branding/support)
+  // Admin updates siteConfig (maintenanceMode + branding/support)
   const siteCfgRes = await fetch(`${origin}/api/admin/relight/config`, {
     method: 'POST',
     headers: {
@@ -521,7 +519,6 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
         studioTitle: 'Studio Cahaya Baru',
         announcement: 'Promo pekan ini',
         supportUrl: 'https://wa.me/628111',
-        allow4k: false,
         maintenanceMode: true,
       },
     }),
@@ -529,7 +526,6 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
   assert.equal(siteCfgRes.status, 200)
   const siteCfgJson = await siteCfgRes.json()
   assert.equal(siteCfgJson.config.siteConfig.studioTitle, 'Studio Cahaya Baru')
-  assert.equal(siteCfgJson.config.siteConfig.allow4k, false)
   assert.equal(siteCfgJson.config.siteConfig.maintenanceMode, true)
 
   const meWithSiteCfg = await fetch(`${origin}/api/relight/auth/me`, {
@@ -554,7 +550,7 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
   })
   assert.equal(maintProc.status, 503)
 
-  // Disable maintenanceMode, keep allow4k=false -> 4K rejected with 400
+  // Disable maintenanceMode
   await fetch(`${origin}/api/admin/relight/config`, {
     method: 'POST',
     headers: {
@@ -563,24 +559,9 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      siteConfig: { maintenanceMode: false, allow4k: false },
+      siteConfig: { maintenanceMode: false },
     }),
   })
-
-  const disallow4kProc = await fetch(`${origin}/api/relight/process`, {
-    method: 'POST',
-    headers: {
-      Cookie: `relight_session=${reloginToken}`,
-      Origin: origin,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      sourceImage: sampleDataUri,
-      settings: { preset: 'strobist' },
-      resolution: '4K',
-    }),
-  })
-  assert.equal(disallow4kProc.status, 400)
 
   // Admin topup adds +10 quota
   const topupRes = await fetch(`${origin}/api/admin/relight/users/${createdUser.id}/topup`, {

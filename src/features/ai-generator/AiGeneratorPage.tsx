@@ -28,7 +28,7 @@ import type { WebsiteSpec } from '../../../shared/website-prompt.js'
 import { buildImagePrompt, parseImagePromptSpec } from '../../../shared/image-prompt.js'
 import type { ImagePromptSpec } from '../../../shared/image-prompt.js'
 import { defaultProductSwapSettings } from '../../../shared/product-swap.js'
-import type { ProductSwapResolution, ProductSwapSettings } from '../../../shared/product-swap.js'
+import type { ProductSwapSettings } from '../../../shared/product-swap.js'
 import {
   curateTextModels,
   curateImageModels,
@@ -202,7 +202,6 @@ export function AiGeneratorPage({ initialMode = 'prompt_checker' }: { initialMod
   const [swapSettings, setSwapSettings] = React.useState<ProductSwapSettings>({
     ...defaultProductSwapSettings,
   })
-  const [swapResolution, setSwapResolution] = React.useState<ProductSwapResolution>('')
   const [swapResult, setSwapResult] = React.useState<ProductSwapResult | null>(null)
   const [relightSeed, setRelightSeed] = React.useState<{
     key: number
@@ -652,7 +651,6 @@ export function AiGeneratorPage({ initialMode = 'prompt_checker' }: { initialMod
           productImage: productPhoto.data,
           instructions: promptInput,
           settings: swapSettings,
-          ...(swapResolution ? { resolution: swapResolution } : {}),
           ...(currentImageModel ? { model: currentImageModel } : {}),
         }),
       })
@@ -662,7 +660,6 @@ export function AiGeneratorPage({ initialMode = 'prompt_checker' }: { initialMod
         image: data.image,
         model: data.model || currentImageModel,
         output: data.output || null,
-        warning: data.warning,
         referenceImage: scenePhoto.data,
         productImage: productPhoto.data,
       })
@@ -1353,8 +1350,6 @@ export function AiGeneratorPage({ initialMode = 'prompt_checker' }: { initialMod
               onInstructionsChange={setPromptInput}
               settings={swapSettings}
               onSettingsChange={setSwapSettings}
-              resolution={swapResolution}
-              onResolutionChange={setSwapResolution}
               result={swapResult}
               currentImageModel={currentImageModel}
               generating={generating}

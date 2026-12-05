@@ -254,10 +254,10 @@ export async function fetchNineRouterImageModels(customBaseUrl, customApiKey) {
   return models
 }
 
-export async function callNineRouterImageEdit({ sceneImage, productImage, prompt, model, resolution, quality }) {
+export async function callNineRouterImageEdit({ sceneImage, productImage, prompt, model, quality }) {
   const config = getNineRouterConfig()
   if (!config.apiKey) throw new Error('9router belum dikonfigurasi. Masukkan API Key di panel Kelola Pengguna & AI (khusus Admin).')
-  return requestImageEdit({ ...config, sceneImage, productImage, prompt, resolution, quality, model: await resolveImageModel(model) })
+  return requestImageEdit({ ...config, sceneImage, productImage, prompt, quality, model: await resolveImageModel(model) })
 }
 
 export async function callNineRouterChat({ messages, temperature = 0.7, maxTokens = 2000, tools, model: customModel, baseUrl: customBaseUrl, apiKey: customApiKey }) {
@@ -598,8 +598,7 @@ router.post(['/image-edit', '/image-relight'], requireSameOrigin, requireUser, a
       })
     }
 
-    const { sceneImage: sceneInput, sourceImage, productImage, instructions = '', model: requestedModel, settings = {}, resolution: requestedResolution } = req.body || {}
-    if (requestedResolution !== undefined && !['1K', '2K', '4K'].includes(requestedResolution)) return res.status(400).json({ error: 'Resolusi harus 1K, 2K, atau 4K.' })
+    const { sceneImage: sceneInput, sourceImage, productImage, instructions = '', model: requestedModel, settings = {} } = req.body || {}
     const sceneImage = isRelight ? sourceImage : sceneInput
     const isDataUri = (v) => typeof v === 'string' && /^data:image\/(png|jpe?g|webp);base64,/.test(v)
     if (!isDataUri(sceneImage) || (!isRelight && !isDataUri(productImage))) {
@@ -609,14 +608,11 @@ router.post(['/image-edit', '/image-relight'], requireSameOrigin, requireUser, a
       return res.status(400).json({ error: 'Arahan atau model tidak valid.' })
     }
     const activeModel = (typeof requestedModel === 'string' && requestedModel.trim()) ? requestedModel.trim() : getImageModelName()
-    const resolution = isRelight && /^(ag|antigravity)\/gemini-.*image/i.test(activeModel)
-      ? requestedResolution === '4K' ? '4K' : '2K'
-      : requestedResolution
     const quality = /^(cx|codex)\//i.test(activeModel) ? 'high' : undefined
     let relightPrompt
     if (isRelight) {
       try {
-        relightPrompt = buildRelightPrompt(settings, instructions, resolution)
+        relightPrompt = buildRelightPrompt(settings, instructions)
         const encoded = sceneImage.slice(sceneImage.indexOf(',') + 1)
         if (encoded.length > 8 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error('Foto sumber tidak valid atau melebihi 6 MB.')
         const buffer = Buffer.from(encoded, 'base64')
@@ -630,7 +626,7 @@ router.post(['/image-edit', '/image-relight'], requireSameOrigin, requireUser, a
     let swapPrompt
     if (!isRelight) {
       try {
-        swapPrompt = buildProductSwapPrompt(settings, instructions, resolution)
+        swapPrompt = buildProductSwapPrompt(settings, instructions)
       } catch (error) {
         return res.status(400).json({ error: error.message || 'Pengaturan ganti produk tidak valid.' })
       }
@@ -642,7 +638,7 @@ router.post(['/image-edit', '/image-relight'], requireSameOrigin, requireUser, a
       return res.status(400).json({ error: 'Pilih model AI generator gambar yang tersedia di katalog 9router.' })
     }
 
-    const { image, model: usedModel, output, warning } = await callNineRouterImageEdit({ sceneImage, productImage: isRelight ? undefined : productImage, prompt, model: activeModel, resolution, quality })
+    const { image, model: usedModel, output } = await callNineRouterImageEdit({ sceneImage, productImage: isRelight ? undefined : productImage, prompt, model: activeModel, quality })
 
     const cleanedAfter = isRelight
       ? await stripImageMetadataDataUrl(image, { onlyIfMetadataPresent: true }).catch(() => null)
@@ -665,7 +661,6 @@ router.post(['/image-edit', '/image-relight'], requireSameOrigin, requireUser, a
       model: usedModel,
       ...(isRelight ? { promptVersion: RELIGHT_PROMPT_VERSION } : {}),
       output: cleanOutput,
-      ...(warning ? { warning } : {}),
       usage: {
         usageToday: updatedUsageToday,
         dailyLimit,

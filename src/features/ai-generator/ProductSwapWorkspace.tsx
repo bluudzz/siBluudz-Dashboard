@@ -15,14 +15,10 @@ import {
 import {
   PRODUCT_SWAP_FIDELITY,
   PRODUCT_SWAP_QUICK_CHIPS,
-  PRODUCT_SWAP_RESOLUTIONS,
   PRODUCT_SWAP_SCALE,
   PRODUCT_SWAP_SCENARIOS,
 } from '../../../shared/product-swap.js'
-import type {
-  ProductSwapResolution,
-  ProductSwapSettings,
-} from '../../../shared/product-swap.js'
+import type { ProductSwapSettings } from '../../../shared/product-swap.js'
 import './product-swap.css'
 
 export interface UploadedPhoto {
@@ -38,15 +34,12 @@ export interface ProductSwapOutputMeta {
   height: number
   bytes: number
   format: string
-  requestedResolution: string | null
-  resolutionMatched: boolean | null
 }
 
 export interface ProductSwapResult {
   image: string
   model: string
   output: ProductSwapOutputMeta | null
-  warning?: string
   referenceImage: string
   productImage: string
 }
@@ -61,8 +54,6 @@ interface ProductSwapWorkspaceProps {
   onInstructionsChange: (value: string) => void
   settings: ProductSwapSettings
   onSettingsChange: (next: ProductSwapSettings) => void
-  resolution: ProductSwapResolution
-  onResolutionChange: (next: ProductSwapResolution) => void
   result: ProductSwapResult | null
   currentImageModel: string
   generating: boolean
@@ -129,8 +120,6 @@ export function ProductSwapWorkspace({
   onInstructionsChange,
   settings,
   onSettingsChange,
-  resolution,
-  onResolutionChange,
   result,
   currentImageModel,
   generating,
@@ -412,25 +401,6 @@ export function ProductSwapWorkspace({
           </div>
 
           <div className="ps-control-block">
-            <span className="ps-control-label" id="ps-res-label">
-              Resolusi target
-            </span>
-            <div className="ps-res-group" role="group" aria-labelledby="ps-res-label">
-              {PRODUCT_SWAP_RESOLUTIONS.map((item) => (
-                <button
-                  key={item.id || 'auto'}
-                  type="button"
-                  aria-pressed={resolution === item.id}
-                  disabled={generating}
-                  onClick={() => onResolutionChange(item.id)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="ps-control-block">
             <label className="ps-control-label" htmlFor="ps-instructions">
               Arahan penggantian <span>(opsional)</span>
             </label>
@@ -586,13 +556,6 @@ export function ProductSwapWorkspace({
                   <img src={result.image} alt="Hasil penggantian produk" />
                 )}
               </figure>
-
-              {result.warning && (
-                <p className="ag-alert is-warning" role="status">
-                  <AlertTriangle size={15} aria-hidden="true" />
-                  <span>{result.warning}</span>
-                </p>
-              )}
 
               <div className="ps-result-footer">
                 <div className="ps-result-meta">

@@ -196,7 +196,6 @@ export function RelightHistoryView({
                     </div>
                     <div className="rs-history-subline rs-num">
                       <span>{formatTimestamp(item.createdAt)}</span>
-                      {item.resolution && <span>· {item.resolution}</span>}
                       {item.width && item.height && (
                         <span>
                           · {item.width}×{item.height}
@@ -281,7 +280,6 @@ export function RelightHistoryView({
                 </strong>
                 <div className="rs-modal-meta rs-num">
                   {formatTimestamp(previewItem.createdAt)} · Sisa {previewItem.daysRemaining} hari
-                  {previewItem.resolution ? ` · ${previewItem.resolution}` : ''}
                 </div>
               </div>
               <button
@@ -336,7 +334,6 @@ export function RelightHistoryView({
                 s.pattern && s.pattern !== 'none' && lookup('pattern', s.pattern)
                   ? `Pola: ${lookup('pattern', s.pattern)}`
                   : null,
-                previewItem.resolution ? `Resolusi: ${previewItem.resolution}` : null,
               ].filter((val): val is string => Boolean(val))
               return chips.length > 0 ? (
                 <div className="rs-history-recipe-chips" aria-label="Pengaturan generate tersimpan">

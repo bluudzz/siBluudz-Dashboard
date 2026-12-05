@@ -19,22 +19,20 @@ test('normalizeProductSwapSettings validates options and keeps defaults', () => 
   assert.throws(() => normalizeProductSwapSettings(null), /tidak valid/i)
 })
 
-test('buildProductSwapPrompt applies scenario, fidelity, scale, resolution, and instructions', () => {
+test('buildProductSwapPrompt applies scenario, fidelity, scale, and instructions', () => {
   const prompt = buildProductSwapPrompt(
     { scenario: 'handheld', fidelity: 'strict', scale: 'prominent' },
-    'Pastikan jari memegang bagian bawah botol.',
-    '2K'
+    'Pastikan jari memegang bagian bawah botol.'
   )
   assert.match(prompt, /"mode": "handheld"/)
   assert.match(prompt, /finger occlusion/)
   assert.match(prompt, /Preserve 100% of Image 2 exact brand logo/)
   assert.match(prompt, /10-15%/)
-  assert.match(prompt, /Native 2K/)
   assert.match(prompt, /Pastikan jari memegang bagian bawah botol\./)
   assert.throws(() => buildProductSwapPrompt({}, 'a'.repeat(4001)), /4\.000/)
 })
 
-test('image-edit route forwards product swap settings, resolution, and returns metadata', async (t) => {
+test('image-edit route forwards product swap settings and returns metadata', async (t) => {
   process.env.DATA_DIRECTORY = mkdtempSync(join(tmpdir(), 'sibluudz-pswap-'))
   process.env.NINEROUTER_API_KEY = 'pswap-test-key'
   process.env.NODE_ENV = 'test'
@@ -104,7 +102,6 @@ test('image-edit route forwards product swap settings, resolution, and returns m
       model: 'cx/gpt-image-2.6-flare',
       settings: { scenario: 'tabletop', fidelity: 'strict', scale: 'natural' },
       instructions: 'Jaga pantulan di meja kaca.',
-      resolution: '2K',
     }),
   })
   assert.equal(okRes.status, 200)
@@ -113,7 +110,7 @@ test('image-edit route forwards product swap settings, resolution, and returns m
   assert.equal(payload.image, tinyPng)
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0].images, [tinyPng, tinyPng])
-  assert.equal(calls[0].image_size, '2K')
+  assert.equal(calls[0].image_size, undefined)
   assert.equal(calls[0].quality, 'high')
   assert.match(String(calls[0].prompt), /"mode": "tabletop"/)
   assert.match(String(calls[0].prompt), /Jaga pantulan di meja kaca\./)

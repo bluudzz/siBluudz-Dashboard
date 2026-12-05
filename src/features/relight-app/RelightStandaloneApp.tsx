@@ -21,7 +21,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { defaultRelightSettings, relightOptions, relightPresets } from '../../../shared/relight.js'
-import type { RelightResolution, RelightSettings } from '../../../shared/relight.js'
+import type { RelightSettings } from '../../../shared/relight.js'
 import {
   canShareFile,
   exportRelightImage,
@@ -66,18 +66,10 @@ interface RelightOutput {
   source: SourcePhoto
   model: string
   format?: string
-  warning?: string
 }
 
 type Stage = 'picker' | 'editor' | 'history' | 'account'
 type StudioSheetTab = 'preset' | 'main' | 'detail' | 'notes'
-type ResolutionChoice = 'auto' | Exclude<RelightResolution, '1K'>
-
-const ALL_RESOLUTIONS: { id: ResolutionChoice; label: string }[] = [
-  { id: 'auto', label: 'Otomatis' },
-  { id: '2K', label: '2K' },
-  { id: '4K', label: '4K' },
-]
 
 const DEFAULT_SITE_CONFIG: RelightSiteConfig = {
   studioTitle: 'Relight Studio',
@@ -86,8 +78,6 @@ const DEFAULT_SITE_CONFIG: RelightSiteConfig = {
   announcement: '',
   supportUrl: '',
   supportLabel: 'Hubungi Admin',
-  defaultResolution: 'auto',
-  allow4k: true,
   allowSelfPasswordChange: true,
   maintenanceMode: false,
 }
@@ -228,8 +218,6 @@ export function RelightStandaloneApp() {
   const [stage, setStage] = React.useState<Stage>('picker')
   const [studioSheet, setStudioSheet] = React.useState<StudioSheetTab | null>(null)
   const [settings, setSettings] = React.useState<RelightSettings>({ ...defaultRelightSettings })
-  const [resolution, setResolution] = React.useState<ResolutionChoice>('auto')
-  const userTouchedResolutionRef = React.useRef(false)
   const [instructions, setInstructions] = React.useState('')
 
   // Editor & photo state
@@ -306,13 +294,6 @@ export function RelightStandaloneApp() {
       ...incoming,
     }
     setSiteConfig((prev) => (areSiteConfigsEqual(prev, merged) ? prev : merged))
-    setResolution((prev) => {
-      if (!merged.allow4k && prev === '4K') return '2K'
-      if (!userTouchedResolutionRef.current) {
-        return merged.defaultResolution
-      }
-      return prev
-    })
   }, [])
 
   const activeStudioSheet = stage === 'editor' ? studioSheet : null
@@ -693,11 +674,9 @@ export function RelightStandaloneApp() {
           data: beforeDataUrl,
           name: item.sourceName || `relight-${item.preset}.png`,
         }
-        const restored = restoreHistoryEditorState(item, siteConfig.allow4k)
-        userTouchedResolutionRef.current = true
+        const restored = restoreHistoryEditorState(item)
         setSettings(restored.settings)
         setInstructions(restored.instructions)
-        setResolution(restored.resolution)
         setStudioSheet(null)
         setSource(nextSource)
         setResult({
@@ -718,7 +697,7 @@ export function RelightStandaloneApp() {
         setOpeningHistoryId(null)
       }
     },
-    [openingHistoryId, resetView, siteConfig.allow4k]
+    [openingHistoryId, resetView]
   )
 
   const handleDownloadHistoryItem = React.useCallback(
@@ -813,7 +792,6 @@ export function RelightStandaloneApp() {
     setProcessing(true)
     setEditorError('')
     try {
-      const effectiveRes = !siteConfig.allow4k && resolution === '4K' ? '2K' : resolution
       const res = await fetch('/api/relight/process', {
         method: 'POST',
         credentials: 'same-origin',
@@ -823,7 +801,6 @@ export function RelightStandaloneApp() {
           sourceName: source.name,
           settings,
           instructions,
-          ...(effectiveRes !== 'auto' ? { resolution: effectiveRes } : {}),
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -838,7 +815,6 @@ export function RelightStandaloneApp() {
         source,
         model: data.model || '',
         format: data.output?.format,
-        warning: data.warning,
       })
       if (data.historyItem) {
         const savedItem = data.historyItem as RelightHistoryItem
@@ -1107,13 +1083,6 @@ export function RelightStandaloneApp() {
 
   const activePreset = presetList.find((p) => p.id === settings.preset) || presetList[0]
   const quotaDepleted = !user.isUnlimited && user.remaining <= 0
-  const availableResolutions = siteConfig.allow4k
-    ? ALL_RESOLUTIONS
-    : ALL_RESOLUTIONS.filter((opt) => opt.id !== '4K')
-  const defaultResForSite: ResolutionChoice =
-    !siteConfig.allow4k && siteConfig.defaultResolution === '4K'
-      ? '2K'
-      : siteConfig.defaultResolution
 
   const intensityLabel =
     relightOptions.intensity.find((o) => o.id === settings.intensity)?.label ?? 'Sedang'
@@ -1125,17 +1094,15 @@ export function RelightStandaloneApp() {
     relightOptions.shadows.find((o) => o.id === settings.shadows)?.label ?? 'Normal'
   const patternLabel =
     relightOptions.pattern.find((o) => o.id === settings.pattern)?.label ?? 'Tanpa'
-  const resSummary = resolution === 'auto' ? 'Auto' : resolution
 
-  const mainToolSummary = `${intensityLabel} · ${temperatureLabel} · ${resSummary}`
+  const mainToolSummary = `${intensityLabel} · ${temperatureLabel}`
   const detailToolSummary =
     settings.pattern !== 'none'
       ? `${directionLabel} · ${shadowsLabel} · ${patternLabel}`
       : `${directionLabel} · ${shadowsLabel}`
   const hasCustomMain =
     settings.intensity !== defaultRelightSettings.intensity ||
-    settings.temperature !== defaultRelightSettings.temperature ||
-    resolution !== defaultResForSite
+    settings.temperature !== defaultRelightSettings.temperature
   const hasCustomDetail =
     settings.direction !== defaultRelightSettings.direction ||
     settings.shadows !== defaultRelightSettings.shadows ||
@@ -1151,8 +1118,6 @@ export function RelightStandaloneApp() {
       preset: prev.preset,
     }))
     setInstructions('')
-    userTouchedResolutionRef.current = false
-    setResolution(defaultResForSite)
   }
 
   const baseRendered = getRenderedImageSize(
@@ -1470,23 +1435,6 @@ export function RelightStandaloneApp() {
                     className="rs-alert-dismiss"
                     aria-label="Tutup pesan kesalahan"
                     onClick={() => setEditorError('')}
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              )}
-
-              {!editorError && result?.warning && (
-                <div className="rs-alert is-warn rs-studio-inline-alert" role="status">
-                  <AlertTriangle size={15} />
-                  <span>{result.warning}</span>
-                  <button
-                    type="button"
-                    className="rs-alert-dismiss"
-                    aria-label="Tutup catatan"
-                    onClick={() =>
-                      setResult((prev) => (prev ? { ...prev, warning: undefined } : prev))
-                    }
                   >
                     <X size={14} />
                   </button>
@@ -1998,26 +1946,6 @@ export function RelightStandaloneApp() {
                           className={`rs-seg-btn${settings.temperature === opt.id ? ' is-active' : ''}`}
                           disabled={processing}
                           onClick={() => setSettings((prev) => ({ ...prev, temperature: opt.id }))}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="rs-control-group">
-                    <span className="rs-control-label">Resolusi Output</span>
-                    <div className="rs-seg-grid">
-                      {availableResolutions.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          className={`rs-seg-btn rs-num${resolution === opt.id ? ' is-active' : ''}`}
-                          disabled={processing}
-                          onClick={() => {
-                            userTouchedResolutionRef.current = true
-                            setResolution(opt.id)
-                          }}
                         >
                           {opt.label}
                         </button>
