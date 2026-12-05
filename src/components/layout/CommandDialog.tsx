@@ -17,6 +17,7 @@ import {
   Users,
   Mail,
   Lock,
+  Sun,
 } from 'lucide-react'
 import { useUser } from '@/context/UserContext'
 import { isLocalhostOrigin } from '@/lib/localHost'
@@ -68,7 +69,10 @@ export function CommandDialog({ open, onClose, onSelectTab }: CommandDialogProps
     { title: 'Email Manager', tab: 'email-manager', icon: Mail, category: 'Aplikasi' },
     { title: 'Invoice App (Daftar & Builder)', tab: 'invoice', icon: Receipt, category: 'Aplikasi' },
     ...(profile.role === 'admin'
-      ? [{ title: 'Pengaturan 9router AI & Pengguna', tab: 'admin-users', icon: Users, category: 'Admin' }]
+      ? [
+          { title: 'Relight Studio (Akun, Kuota & Pengaturan Web)', tab: 'relight-admin', icon: Sun, category: 'Panel Admin' },
+          { title: 'Pengaturan 9router AI & Pengguna', tab: 'admin-users', icon: Users, category: 'Panel Admin' },
+        ]
       : []),
     { title: 'Security Vault & Keys', tab: 'security', icon: ShieldCheck, category: 'Keamanan' },
     { title: 'Pengaturan Sistem', tab: 'settings', icon: Settings, category: 'Sistem' },

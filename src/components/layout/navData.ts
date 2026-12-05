@@ -84,6 +84,12 @@ export const navigationSections: NavSection[] = [
         badge: 'IMAP',
         description: 'Kelola akun email dan baca inbox melalui IMAP TLS',
       },
+    ],
+  },
+  {
+    title: 'Panel Admin',
+    adminOnly: true,
+    items: [
       {
         title: 'Relight Studio',
         id: 'relight-admin',
