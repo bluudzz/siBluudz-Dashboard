@@ -1,9 +1,6 @@
 import { Router } from 'express'
-import { OAuth2Client } from 'google-auth-library'
-import { randomBytes } from 'node:crypto'
 import { db } from '../db.js'
 import {
-  appOrigin,
   sessionCookieName,
   parseCookies,
   clearSessionCookie,
@@ -28,19 +25,12 @@ import {
 
 const router = Router()
 
-export const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
-export const googleClient = googleEnabled
-  ? new OAuth2Client(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    `${process.env.APP_ORIGIN || 'http://localhost:5173'}/api/auth/google/callback`,
-  )
-  : null
+export const googleEnabled = false
 
 router.get('/config', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
   res.json({
-    googleEnabled,
+    googleEnabled: false,
     registrationEnabled: false,
     captchaRequired: true,
     adminOnly: true,
@@ -218,63 +208,11 @@ router.post('/profile/password', requireSameOrigin, requireUser, async (req, res
 })
 
 router.get('/auth/google', (_req, res) => {
-  if (!googleClient) return res.status(503).json({ error: 'Login Google belum dikonfigurasi.' })
-  const state = randomBytes(24).toString('hex')
-  res.cookie('sibluudz_oauth_state', state, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/api/auth/google/callback',
-    maxAge: 10 * 60 * 1000,
-  })
-  const url = googleClient.generateAuthUrl({
-    access_type: 'online',
-    scope: ['openid', 'email', 'profile'],
-    state,
-  })
-  res.redirect(url)
+  res.status(403).json({ error: 'Login Google telah dinonaktifkan.' })
 })
 
-router.get('/auth/google/callback', async (req, res, next) => {
-  try {
-    const cookies = parseCookies(req.headers.cookie)
-    const stateCookie = cookies.sibluudz_oauth_state
-    res.clearCookie('sibluudz_oauth_state', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/api/auth/google/callback',
-    })
-    if (!googleClient || !stateCookie || stateCookie !== req.query.state || !req.query.code) {
-      return res.redirect(`${appOrigin}/?authError=google`)
-    }
-
-    const { tokens } = await googleClient.getToken(String(req.query.code))
-    const ticket = await googleClient.verifyIdToken({
-      idToken: tokens.id_token,
-      audience: process.env.GOOGLE_CLIENT_ID,
-    })
-    const payload = ticket.getPayload()
-    if (!payload?.email || !payload.email_verified || !payload.sub) {
-      return res.redirect(`${appOrigin}/?authError=google`)
-    }
-
-    const email = normalizeEmail(payload.email)
-    const existingUser = db.prepare('select * from users where lower(email) = ?').get(email)
-    if (!existingUser || existingUser.role !== 'admin') {
-      return res.redirect(`${appOrigin}/?authError=unauthorized`)
-    }
-
-    db.prepare(`
-      update users set google_sub = coalesce(google_sub, ?), name = case when name = '' then ? else name end,
-      updated_at = datetime('now') where id = ?
-    `).run(payload.sub, payload.name || '', existingUser.id)
-
-    await createUserSession(existingUser.id, res)
-    res.redirect(appOrigin)
-  } catch (error) {
-    next(error)
-  }
+router.get('/auth/google/callback', (_req, res) => {
+  res.status(403).json({ error: 'Login Google telah dinonaktifkan.' })
 })
 
 export default router

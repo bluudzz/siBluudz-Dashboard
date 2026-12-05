@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Eye, EyeOff, LockKeyhole, RefreshCw, ShieldAlert, ShieldCheck, UserRound } from 'lucide-react'
+import { Eye, EyeOff, LockKeyhole, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -8,18 +8,6 @@ import { useUser } from '@/context/UserContext'
 interface CaptchaState {
   challengeId: string
   imageDataUrl: string
-}
-
-function readInitialAuthQueryError() {
-  if (typeof window === 'undefined') return ''
-  const authError = new URLSearchParams(window.location.search).get('authError')
-  if (authError === 'unauthorized') {
-    return 'Akses ditolak: Akun Google tersebut bukan Administrator terdaftar.'
-  }
-  if (authError === 'google') {
-    return 'Login Google gagal atau dibatalkan. Silakan coba kembali.'
-  }
-  return ''
 }
 
 export function AuthPage({ startupError = '' }: { startupError?: string }) {
@@ -31,10 +19,8 @@ export function AuthPage({ startupError = '' }: { startupError?: string }) {
   const [honeypot, setHoneypot] = React.useState('')
   const [captcha, setCaptcha] = React.useState<CaptchaState | null>(null)
   const [captchaLoading, setCaptchaLoading] = React.useState(true)
-  const [error, setError] = React.useState(readInitialAuthQueryError)
+  const [error, setError] = React.useState('')
   const [isBusy, setIsBusy] = React.useState(false)
-  const [googleEnabled, setGoogleEnabled] = React.useState(false)
-  const [googleConfigLoading, setGoogleConfigLoading] = React.useState(true)
 
   const fetchCaptchaChallenge = React.useCallback(async () => {
     try {
@@ -65,16 +51,6 @@ export function AuthPage({ startupError = '' }: { startupError?: string }) {
 
   React.useEffect(() => {
     void fetchCaptchaChallenge()
-    fetch('/api/config', { credentials: 'same-origin', cache: 'no-store' })
-      .then((response) => {
-        if (!response.ok) throw new Error('Tidak dapat memuat konfigurasi backend.')
-        return response.json() as Promise<{ googleEnabled: boolean }>
-      })
-      .then((config) => setGoogleEnabled(Boolean(config.googleEnabled)))
-      .catch((cause: unknown) => {
-        console.error('Failed to load authentication options:', cause)
-      })
-      .finally(() => setGoogleConfigLoading(false))
   }, [fetchCaptchaChallenge])
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -244,25 +220,6 @@ export function AuthPage({ startupError = '' }: { startupError?: string }) {
               {isBusy ? 'Memverifikasi...' : 'Masuk ke Panel Admin'}
             </Button>
           </form>
-
-          {googleEnabled && (
-            <>
-              <div className="relative py-1 text-center text-xs text-muted-foreground">
-                <span className="bg-card px-2">atau khusus email Admin terdaftar</span>
-              </div>
-              <Button
-                className="w-full"
-                variant="outline"
-                disabled={isBusy || googleConfigLoading}
-                onClick={() => {
-                  window.location.href = '/api/auth/google'
-                }}
-              >
-                <UserRound className="h-4 w-4" />
-                <span>Masuk dengan Google (Admin)</span>
-              </Button>
-            </>
-          )}
         </CardContent>
       </Card>
     </main>
