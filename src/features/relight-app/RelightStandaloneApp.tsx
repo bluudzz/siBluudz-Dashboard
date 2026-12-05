@@ -35,6 +35,12 @@ import {
 } from './RelightAccountView'
 import { RelightHistoryView, type RelightHistoryItem } from './RelightHistoryView'
 import { getPresetDefaultSamples, resolvePresetSamples } from './relight-sample-art'
+import {
+  areHeroSamplesEqual,
+  areRelightUsersEqual,
+  areSiteConfigsEqual,
+  stabilizeHistoryItems,
+} from './relight-session-stability'
 import './relight-app.css'
 
 interface PresetShowcase {
@@ -276,10 +282,16 @@ export function RelightStandaloneApp() {
     }
   }, [])
 
+  const isLoggedIn = Boolean(user)
+  const syncInFlightRef = React.useRef<Promise<void> | null>(null)
+  const lastSessionSyncAtRef = React.useRef(0)
+  const lastHistoryLoadAtRef = React.useRef(0)
+  const prevStageRef = React.useRef<Stage>(stage)
+
   React.useEffect(() => {
-    if (!user || typeof window === 'undefined') return
+    if (!isLoggedIn || typeof window === 'undefined') return
     window.scrollTo(0, 0)
-  }, [stage, user])
+  }, [stage, isLoggedIn])
 
   React.useEffect(() => {
     const titleParts = [siteConfig.studioTitle, siteConfig.studioSubtitle].filter(Boolean)
@@ -292,7 +304,7 @@ export function RelightStandaloneApp() {
       ...DEFAULT_SITE_CONFIG,
       ...incoming,
     }
-    setSiteConfig(merged)
+    setSiteConfig((prev) => (areSiteConfigsEqual(prev, merged) ? prev : merged))
     setResolution((prev) => {
       if (!merged.allow4k && prev === '4K') return '2K'
       if (!userTouchedResolutionRef.current) {
@@ -363,24 +375,13 @@ export function RelightStandaloneApp() {
         items?: RelightHistoryItem[]
       }
       if (typeof data.retentionDays === 'number' && data.retentionDays > 0) {
-        setHistoryRetentionDays(data.retentionDays)
+        const nextRetention = data.retentionDays
+        setHistoryRetentionDays((prev) => (prev === nextRetention ? prev : nextRetention))
       }
       if (Array.isArray(data.items)) {
         const nextItems = data.items
-        setHistoryItems((prev) => {
-          if (
-            prev.length === nextItems.length &&
-            prev.every(
-              (item, idx) =>
-                item.id === nextItems[idx]?.id &&
-                item.afterUrl === nextItems[idx]?.afterUrl &&
-                item.beforeUrl === nextItems[idx]?.beforeUrl
-            )
-          ) {
-            return prev
-          }
-          return nextItems
-        })
+        lastHistoryLoadAtRef.current = Date.now()
+        setHistoryItems((prev) => stabilizeHistoryItems(prev, nextItems))
       }
     } catch (err) {
       if (!quiet) {
@@ -402,38 +403,60 @@ export function RelightStandaloneApp() {
     }
     setConfigured(data.configured !== false)
     if (Array.isArray(data.presets)) setPresets(data.presets)
-    if (data.user) setUser(data.user)
+    if (data.user) {
+      const nextUser = data.user
+      setUser((prev) => (areRelightUsersEqual(prev, nextUser) ? prev : nextUser))
+    }
     if (data.siteConfig) applyIncomingSiteConfig(data.siteConfig)
   }, [applyIncomingSiteConfig])
 
-  const syncUserSession = React.useCallback(async () => {
-    try {
-      const res = await fetch('/api/relight/auth/me', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      })
-      if (!res.ok) return
-      const data = (await res.json()) as {
-        authenticated?: boolean
-        user?: RelightAccountUser
-        heroSample?: { label: string; beforeUrl: string; afterUrl: string } | null
-        siteConfig?: Partial<RelightSiteConfig>
+  const syncUserSession = React.useCallback(
+    async (force = false) => {
+      if (syncInFlightRef.current) {
+        return syncInFlightRef.current
       }
-      if (data?.heroSample !== undefined) {
-        setHeroSample(data.heroSample ?? null)
+      const now = Date.now()
+      if (!force && now - lastSessionSyncAtRef.current < 15_000) {
+        return
       }
-      if (data?.siteConfig) {
-        applyIncomingSiteConfig(data.siteConfig)
-      }
-      if (data?.authenticated && data.user) {
-        setUser(data.user)
-      } else if (data?.authenticated === false) {
-        setUser(null)
-      }
-    } catch {
-      // ignore transient network errors during background quota sync
-    }
-  }, [applyIncomingSiteConfig])
+      const task = (async () => {
+        try {
+          const res = await fetch('/api/relight/auth/me', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+          })
+          if (!res.ok) return
+          lastSessionSyncAtRef.current = Date.now()
+          const data = (await res.json()) as {
+            authenticated?: boolean
+            user?: RelightAccountUser
+            heroSample?: { label: string; beforeUrl: string; afterUrl: string } | null
+            siteConfig?: Partial<RelightSiteConfig>
+          }
+          if (data?.heroSample !== undefined) {
+            const nextHero = data.heroSample ?? null
+            setHeroSample((prev) => (areHeroSamplesEqual(prev, nextHero) ? prev : nextHero))
+          }
+          if (data?.siteConfig) {
+            applyIncomingSiteConfig(data.siteConfig)
+          }
+          if (data?.authenticated && data.user) {
+            const nextUser = data.user
+            setUser((prev) => (areRelightUsersEqual(prev, nextUser) ? prev : nextUser))
+          } else if (data?.authenticated === false) {
+            setUser(null)
+          }
+        } catch {
+          // ignore transient network errors during background quota sync
+        } finally {
+          syncInFlightRef.current = null
+        }
+      })()
+      syncInFlightRef.current = task
+      return task
+    },
+    [applyIncomingSiteConfig]
+  )
 
   React.useEffect(() => {
     let active = true
@@ -447,10 +470,13 @@ export function RelightStandaloneApp() {
           siteConfig?: Partial<RelightSiteConfig>
         }) => {
           if (!active) return
-          setHeroSample(data?.heroSample ?? null)
+          lastSessionSyncAtRef.current = Date.now()
+          const nextHero = data?.heroSample ?? null
+          setHeroSample((prev) => (areHeroSamplesEqual(prev, nextHero) ? prev : nextHero))
           if (data?.siteConfig) applyIncomingSiteConfig(data.siteConfig)
           if (data?.authenticated && data.user) {
-            setUser(data.user)
+            const nextUser = data.user
+            setUser((prev) => (areRelightUsersEqual(prev, nextUser) ? prev : nextUser))
             await Promise.all([loadWorkspace(), loadHistory()])
           } else {
             setUser(null)
@@ -468,22 +494,20 @@ export function RelightStandaloneApp() {
     }
   }, [applyIncomingSiteConfig, loadHistory, loadWorkspace])
 
-  const isLoggedIn = Boolean(user)
-
   React.useEffect(() => {
     if (!isLoggedIn) return
     const handleFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
-        void syncUserSession()
+        void syncUserSession(false)
       }
     }
     window.addEventListener('focus', handleFocusOrVisible)
     document.addEventListener('visibilitychange', handleFocusOrVisible)
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        void syncUserSession()
+        void syncUserSession(false)
       }
-    }, 20_000)
+    }, 60_000)
     return () => {
       window.removeEventListener('focus', handleFocusOrVisible)
       document.removeEventListener('visibilitychange', handleFocusOrVisible)
@@ -492,10 +516,15 @@ export function RelightStandaloneApp() {
   }, [isLoggedIn, syncUserSession])
 
   React.useEffect(() => {
-    if (!isLoggedIn) return
+    if (!isLoggedIn) {
+      prevStageRef.current = stage
+      return
+    }
+    if (prevStageRef.current === stage) return
+    prevStageRef.current = stage
     const timer = window.setTimeout(() => {
-      void syncUserSession()
-      if (stage === 'history') {
+      void syncUserSession(false)
+      if (stage === 'history' && Date.now() - lastHistoryLoadAtRef.current > 45_000) {
         void loadHistory(true)
       }
     }, 0)
@@ -598,6 +627,7 @@ export function RelightStandaloneApp() {
       if (!res.ok) {
         throw new Error(data?.error || 'Gagal masuk ke Relight Studio.')
       }
+      lastSessionSyncAtRef.current = Date.now()
       setUser(data.user)
       setPassword('')
       setStage('picker')
@@ -1926,7 +1956,6 @@ export function RelightStandaloneApp() {
               onUserUpdated={(updatedUser) => setUser(updatedUser)}
               onOpenHistory={() => {
                 setStage('history')
-                void loadHistory(true)
               }}
               onLogout={() => void handleLogout()}
             />

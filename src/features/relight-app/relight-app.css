@@ -679,7 +679,7 @@
   background: #171a20;
 }
 
-.rs-compare-after {
+.rs-compare.is-dragging .rs-compare-after {
   will-change: clip-path;
 }
 
@@ -1755,6 +1755,7 @@
   aspect-ratio: 4 / 3.5;
   background: var(--rs-dark-frame);
   overflow: hidden;
+  contain: layout paint;
 }
 
 .rs-history-single-img {

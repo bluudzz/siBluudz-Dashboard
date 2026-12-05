@@ -62,7 +62,7 @@ function formatTimestamp(iso: string) {
   }).format(date)
 }
 
-const HISTORY_PAGE_SIZE = 8
+const HISTORY_PAGE_SIZE = 6
 
 export function RelightHistoryView({
   items,
@@ -172,6 +172,8 @@ export function RelightHistoryView({
                     <BeforeAfterSlider
                       beforeSrc={item.beforeUrl}
                       afterSrc={item.afterUrl}
+                      beforeFallbackSrc={item.beforeFallbackUrl}
+                      afterFallbackSrc={item.afterFallbackUrl}
                       beforeLabel="Asli"
                       afterLabel={item.presetLabel}
                       interactiveCard
@@ -183,7 +185,13 @@ export function RelightHistoryView({
                       src={item.afterUrl}
                       alt={item.sourceName || item.presetLabel}
                       loading="lazy"
+                      decoding="async"
                       className="rs-history-single-img"
+                      onError={(e) => {
+                        if (item.afterFallbackUrl && e.currentTarget.src !== item.afterFallbackUrl) {
+                          e.currentTarget.src = item.afterFallbackUrl
+                        }
+                      }}
                     />
                   )}
 
@@ -330,6 +338,8 @@ export function RelightHistoryView({
                 <BeforeAfterSlider
                   beforeSrc={previewItem.beforeUrl}
                   afterSrc={previewItem.afterUrl}
+                  beforeFallbackSrc={previewItem.beforeFallbackUrl}
+                  afterFallbackSrc={previewItem.afterFallbackUrl}
                   beforeLabel="Asli"
                   afterLabel={previewItem.presetLabel}
                   objectFit="contain"
@@ -339,7 +349,16 @@ export function RelightHistoryView({
                 <img
                   src={previewItem.afterUrl}
                   alt={previewItem.sourceName || previewItem.presetLabel}
+                  decoding="async"
                   className="rs-history-modal-single"
+                  onError={(e) => {
+                    if (
+                      previewItem.afterFallbackUrl &&
+                      e.currentTarget.src !== previewItem.afterFallbackUrl
+                    ) {
+                      e.currentTarget.src = previewItem.afterFallbackUrl
+                    }
+                  }}
                 />
               )}
             </div>
