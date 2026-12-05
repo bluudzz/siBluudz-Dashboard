@@ -635,11 +635,73 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
   const currentStillValid = await fetch(`${origin}/api/relight/auth/me`, {
     headers: { Cookie: `relight_session=${reloginToken}` },
   })
-  assert.equal((await currentStillValid.json()).authenticated, true)
+  const currentStillValidJson = await currentStillValid.json()
+  assert.equal(currentStillValidJson.authenticated, true)
+  assert.equal(currentStillValidJson.user.canChangePassword, true)
   const secondRevoked = await fetch(`${origin}/api/relight/auth/me`, {
     headers: { Cookie: `relight_session=${secondDeviceToken}` },
   })
   assert.equal((await secondRevoked.json()).authenticated, false)
+
+  // Username "test" is permanently locked from self-service password change even when allowSelfPasswordChange is enabled
+  const createDemoRes = await fetch(`${origin}/api/admin/relight/users`, {
+    method: 'POST',
+    headers: {
+      Cookie: 'sibluudz_session=main-admin-tok',
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: 'Demo Test',
+      username: 'test',
+      password: 'demopass123',
+      dailyLimit: 5,
+    }),
+  })
+  assert.equal(createDemoRes.status, 201)
+  const { user: demoUser } = await createDemoRes.json()
+  assert.equal(demoUser.canChangePassword, false)
+
+  const demoLoginRes = await fetch(`${origin}/api/relight/auth/login`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier: 'test', password: 'demopass123' }),
+  })
+  assert.equal(demoLoginRes.status, 200)
+  const demoToken = extractCookieValue(demoLoginRes, 'relight_session')
+  const demoMeRes = await fetch(`${origin}/api/relight/auth/me`, {
+    headers: { Cookie: `relight_session=${demoToken}` },
+  })
+  assert.equal((await demoMeRes.json()).user.canChangePassword, false)
+
+  const lockedSelfPassRes = await fetch(`${origin}/api/relight/account/password`, {
+    method: 'POST',
+    headers: {
+      Cookie: `relight_session=${demoToken}`,
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ currentPassword: 'demopass123', newPassword: 'hackedpass999' }),
+  })
+  assert.equal(lockedSelfPassRes.status, 403)
+
+  const originalDemoLogin = await fetch(`${origin}/api/relight/auth/login`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier: 'test', password: 'demopass123' }),
+  })
+  assert.equal(originalDemoLogin.status, 200)
+  const rejectedNewPassLogin = await fetch(`${origin}/api/relight/auth/login`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier: 'test', password: 'hackedpass999' }),
+  })
+  assert.equal(rejectedNewPassLogin.status, 401)
+
+  await fetch(`${origin}/api/admin/relight/users/${demoUser.id}`, {
+    method: 'DELETE',
+    headers: { Cookie: 'sibluudz_session=main-admin-tok', Origin: origin },
+  })
 
   // Disabling allowSelfPasswordChange blocks /account/password with 403
   await fetch(`${origin}/api/admin/relight/config`, {

@@ -186,6 +186,9 @@ router.patch('/profile', requireSameOrigin, requireUser, (req, res) => {
 
 router.post('/profile/password', requireSameOrigin, requireUser, async (req, res, next) => {
   try {
+    if (String(req.user?.username || '').trim().toLowerCase() === 'test') {
+      return res.status(403).json({ error: 'Kata sandi untuk akun @test dikunci dan tidak dapat diubah.' })
+    }
     const { currentPassword, newPassword } = req.body || {}
     if (typeof newPassword !== 'string' || newPassword.length < 10) {
       return res.status(400).json({ error: 'Kata sandi baru harus memiliki minimal 10 karakter.' })

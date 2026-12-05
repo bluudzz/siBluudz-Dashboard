@@ -39,6 +39,7 @@ export interface RelightAccountUser {
   usageTotal?: number
   remaining: number
   isUnlimited: boolean
+  canChangePassword?: boolean
   note?: string
   lastLoginAt?: string
   createdAt?: string
@@ -83,6 +84,8 @@ export function RelightAccountView({
 
   const nameValue = nameDraft ?? (user.name || '')
   const emailValue = emailDraft ?? (user.email || '')
+  const isPasswordLocked =
+    user.canChangePassword === false || user.username.trim().toLowerCase() === 'test'
 
   const quotaLimit = user.quotaLimit ?? user.dailyLimit
   const usageTotal = user.usageTotal ?? Math.max(0, quotaLimit - user.remaining)
@@ -125,7 +128,7 @@ export function RelightAccountView({
 
   const handleSavePassword = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (passwordBusy) return
+    if (passwordBusy || isPasswordLocked) return
     setPasswordError('')
     setPasswordMessage('')
 
@@ -337,7 +340,7 @@ export function RelightAccountView({
           </div>
         </form>
 
-        {siteConfig.allowSelfPasswordChange && (
+        {siteConfig.allowSelfPasswordChange && !isPasswordLocked && (
           <form className="rs-settings-row" onSubmit={(e) => void handleSavePassword(e)}>
             <div className="rs-settings-label-col">
               <h2>Keamanan &amp; Kata Sandi</h2>

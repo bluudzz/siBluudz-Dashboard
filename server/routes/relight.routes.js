@@ -53,6 +53,11 @@ const PRESET_LABEL_MAP = new Map(relightPresets.map((preset) => [preset.id, pres
 const INTENSITY_IDS = new Set(relightOptions.intensity.map((opt) => opt.id))
 const HISTORY_ID_PATTERN = /^[a-zA-Z0-9-]{8,64}$/
 const DAY_MS = 24 * 60 * 60 * 1000
+const LOCKED_PASSWORD_USERNAMES = new Set(['test'])
+
+function isPasswordChangeLocked(username) {
+  return LOCKED_PASSWORD_USERNAMES.has(String(username || '').trim().toLowerCase())
+}
 
 const DEFAULT_RELIGHT_SITE_CONFIG = {
   studioTitle: 'Relight Studio',
@@ -226,6 +231,7 @@ function formatRelightUser(user) {
     usageTotal,
     remaining,
     isUnlimited,
+    canChangePassword: !isPasswordChangeLocked(user.username),
     note: user.note || '',
     lastLoginAt: user.last_login_at || '',
     createdAt: user.created_at || '',
@@ -643,6 +649,9 @@ export function createRelightPublicRouter(deps = {}) {
 
   router.post('/account/password', requireRelightSameOrigin, requireRelightUser, async (req, res, next) => {
     try {
+      if (isPasswordChangeLocked(req.relightUser.username)) {
+        return res.status(403).json({ error: 'Kata sandi untuk akun @test dikunci dan tidak dapat diubah.' })
+      }
       const siteConfig = getRelightSiteConfig()
       if (!siteConfig.allowSelfPasswordChange) {
         return res.status(403).json({ error: 'Perubahan kata sandi mandiri sedang dinonaktifkan oleh administrator.' })
