@@ -9,6 +9,7 @@ import { parseWebsiteSpec } from '../../shared/website-prompt.js'
 import { parseImagePromptSpec } from '../../shared/image-prompt.js'
 import { buildProductSwapPrompt } from '../../shared/product-swap.js'
 import { requestImageEdit } from '../ai-image-edit.js'
+import { stripImageMetadataDataUrl } from '../image-metadata.js'
 import { pickPreferredLatestTextModel } from '../../shared/model-catalog.js'
 
 const router = Router()
@@ -617,6 +618,15 @@ router.post(['/image-edit', '/image-relight'], requireSameOrigin, requireUser, a
 
     const { image, model: usedModel, output, warning } = await callNineRouterImageEdit({ sceneImage, productImage: isRelight ? undefined : productImage, prompt, model: activeModel, resolution, quality })
 
+    const cleanedAfter = isRelight
+      ? await stripImageMetadataDataUrl(image, { onlyIfMetadataPresent: true }).catch(() => null)
+      : null
+    const cleanImage = cleanedAfter?.image || image
+    const cleanOutput =
+      cleanedAfter && output
+        ? { ...output, bytes: cleanedAfter.buffer.length, format: cleanedAfter.format }
+        : output
+
     const logId = randomUUID()
     db.prepare(`
       insert into ai_usage_logs (id, user_id, prompt_tokens, completion_tokens, model, type)
@@ -625,10 +635,10 @@ router.post(['/image-edit', '/image-relight'], requireSameOrigin, requireUser, a
 
     const updatedUsageToday = usageToday + 1
     res.json({
-      image,
+      image: cleanImage,
       model: usedModel,
       ...(isRelight ? { promptVersion: RELIGHT_PROMPT_VERSION } : {}),
-      output,
+      output: cleanOutput,
       ...(warning ? { warning } : {}),
       usage: {
         usageToday: updatedUsageToday,

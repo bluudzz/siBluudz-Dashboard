@@ -87,6 +87,32 @@ const THEME_STORAGE_KEY = 'relight-studio-theme'
 const MIN_ZOOM = 1
 const MAX_ZOOM = 8
 const ZOOM_STEP = 1.25
+const DEFAULT_VIEWPORT_CONTENT = 'width=device-width, initial-scale=1.0, viewport-fit=cover'
+const LOCKED_VIEWPORT_CONTENT = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover'
+const VALID_INTENSITY_IDS = new Set(relightOptions.intensity.map((opt) => opt.id))
+
+function resetMobileViewport() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return
+  const active = document.activeElement
+  if (active instanceof HTMLElement && typeof active.blur === 'function') {
+    active.blur()
+  }
+  window.scrollTo(0, 0)
+
+  const scale = window.visualViewport?.scale ?? 1
+  if (scale > 1.01) {
+    const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
+    if (viewportMeta) {
+      viewportMeta.setAttribute('content', LOCKED_VIEWPORT_CONTENT)
+      window.requestAnimationFrame(() => {
+        window.setTimeout(() => {
+          viewportMeta.setAttribute('content', DEFAULT_VIEWPORT_CONTENT)
+          window.scrollTo(0, 0)
+        }, 120)
+      })
+    }
+  }
+}
 
 function RelightLogoMark() {
   return (
@@ -229,6 +255,11 @@ export function RelightStandaloneApp() {
       // ignore storage errors in private mode
     }
   }, [])
+
+  React.useEffect(() => {
+    if (!user || typeof window === 'undefined') return
+    window.scrollTo(0, 0)
+  }, [stage, user])
 
   React.useEffect(() => {
     const titleParts = [siteConfig.studioTitle, siteConfig.studioSubtitle].filter(Boolean)
@@ -522,6 +553,7 @@ export function RelightStandaloneApp() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
+    resetMobileViewport()
     setLoginError('')
     setLoginBusy(true)
     try {
@@ -538,6 +570,7 @@ export function RelightStandaloneApp() {
       setUser(data.user)
       setPassword('')
       setStage('picker')
+      window.requestAnimationFrame(() => resetMobileViewport())
       await Promise.all([loadWorkspace(), loadHistory()])
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Gagal masuk ke Relight Studio.')
@@ -580,9 +613,14 @@ export function RelightStandaloneApp() {
           data: beforeDataUrl,
           name: item.sourceName || `relight-${item.preset}.png`,
         }
+        const rawIntensity = item.settings?.intensity
         setSettings({
           ...defaultRelightSettings,
           ...(item.settings || {}),
+          intensity:
+            rawIntensity && VALID_INTENSITY_IDS.has(rawIntensity)
+              ? rawIntensity
+              : defaultRelightSettings.intensity,
           preset: item.preset || defaultRelightSettings.preset,
         })
         setInstructions(item.instructions || '')
@@ -1207,7 +1245,7 @@ export function RelightStandaloneApp() {
                     onClick={() => quickUploadInputRef.current?.click()}
                   >
                     <ImagePlus size={16} />
-                    <span>Unggah Foto Langsung</span>
+                    <span>{source ? 'Unggah Foto' : 'Unggah Foto Langsung'}</span>
                   </button>
                   {source && (
                     <button
@@ -1215,7 +1253,7 @@ export function RelightStandaloneApp() {
                       className="rs-secondary-btn"
                       onClick={() => setStage('editor')}
                     >
-                      <span>Lanjutkan Foto Aktif</span>
+                      <span>Lanjutkan Edit</span>
                     </button>
                   )}
                 </div>
@@ -1255,7 +1293,7 @@ export function RelightStandaloneApp() {
                           className={isCurrent ? 'rs-primary-btn rs-preset-cta-btn' : 'rs-secondary-btn rs-preset-cta-btn'}
                           onClick={() => handleChoosePreset(preset.id)}
                         >
-                          <span>Pakai {preset.label}</span>
+                          <span>{isCurrent ? 'Mode Aktif' : 'Pilih Mode'}</span>
                         </button>
                       </div>
                     </article>
@@ -1644,7 +1682,7 @@ export function RelightStandaloneApp() {
                   <div className={`rs-deck-section${deckTab === 'main' ? ' is-visible' : ''}`}>
                     <div className="rs-control-group">
                       <span className="rs-control-label">Intensitas Cahaya</span>
-                      <div className="rs-seg-grid">
+                      <div className="rs-seg-grid is-two">
                         {relightOptions.intensity.map((opt) => (
                           <button
                             key={opt.id}

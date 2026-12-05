@@ -27,8 +27,14 @@ import {
   buildRelightPrompt,
   defaultRelightSettings,
   RELIGHT_PROMPT_VERSION,
+  relightOptions,
   relightPresets,
 } from '../../shared/relight.js'
+import {
+  hasUnwantedImageMetadata,
+  stripImageMetadataBuffer,
+  stripImageMetadataDataUrl,
+} from '../image-metadata.js'
 import {
   callNineRouterImageEdit,
   fetchNineRouterImageModels,
@@ -44,6 +50,7 @@ const RELIGHT_SITE_CONFIG_KEY = 'relight_standalone_site_config'
 const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{3,30}$/
 const PRESET_IDS = new Set(relightPresets.map((preset) => preset.id))
 const PRESET_LABEL_MAP = new Map(relightPresets.map((preset) => [preset.id, preset.label]))
+const INTENSITY_IDS = new Set(relightOptions.intensity.map((opt) => opt.id))
 const HISTORY_ID_PATTERN = /^[a-zA-Z0-9-]{8,64}$/
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -388,6 +395,9 @@ function formatRelightHistoryRow(row, nowMs = Date.now()) {
   } catch {
     parsedSettings = {}
   }
+  if (parsedSettings && typeof parsedSettings === 'object' && parsedSettings.intensity && !INTENSITY_IDS.has(parsedSettings.intensity)) {
+    parsedSettings = { ...parsedSettings, intensity: defaultRelightSettings.intensity }
+  }
   const preset = row.preset || 'strobist'
   const versionParam = row.created_at ? `?v=${encodeURIComponent(row.created_at)}` : ''
   return {
@@ -421,9 +431,10 @@ async function saveRelightHistoryEntry({
   sourceBuffer,
   sourceMime,
   resultImageStr,
+  cleanAfter = null,
 }) {
   const id = randomUUID()
-  const afterDecoded = await decodeImageBuffer(resultImageStr)
+  const afterDecoded = cleanAfter || (await decodeImageBuffer(resultImageStr))
   const cleanBeforeMime = formatToMime(mimeToFormat(sourceMime))
   const beforeFilename = `${id}-before.${mimeToExtension(cleanBeforeMime)}`
   const afterFilename = `${id}-after.${mimeToExtension(afterDecoded.mimeType)}`
@@ -778,6 +789,19 @@ export function createRelightPublicRouter(deps = {}) {
             quality,
           })
 
+      const cleanedAfter = await stripImageMetadataDataUrl(image, { allowRemoteFetch: true }).catch(() => null)
+      const cleanImage = cleanedAfter?.image || image
+      const cleanOutput =
+        cleanedAfter && output
+          ? {
+              ...output,
+              width: cleanedAfter.width ?? output.width,
+              height: cleanedAfter.height ?? output.height,
+              bytes: cleanedAfter.buffer.length,
+              format: cleanedAfter.format,
+            }
+          : output
+
       db.prepare(
         `insert into relight_usage_logs (id, user_id, preset, model, resolution)
          values (?, ?, ?, ?, ?)`
@@ -801,7 +825,8 @@ export function createRelightPublicRouter(deps = {}) {
           sourceName: typeof sourceName === 'string' ? sourceName.trim().slice(0, 140) : '',
           sourceBuffer,
           sourceMime: formatToMime(sourceMetadata.format),
-          resultImageStr: image,
+          resultImageStr: cleanImage,
+          cleanAfter: cleanedAfter,
         })
       } catch (historyErr) {
         console.warn('Gagal menyimpan riwayat Relight:', historyErr?.message || historyErr)
@@ -812,10 +837,10 @@ export function createRelightPublicRouter(deps = {}) {
       const remaining = formatted.isUnlimited ? 9999 : Math.max(0, formatted.quotaLimit - updatedUsageTotal)
 
       res.json({
-        image,
+        image: cleanImage,
         model: usedModel || activeModel,
         promptVersion: RELIGHT_PROMPT_VERSION,
-        output,
+        output: cleanOutput,
         ...(historyItem ? { historyItem } : {}),
         ...(warning ? { warning } : {}),
         usage: {
@@ -871,11 +896,19 @@ export function createRelightPublicRouter(deps = {}) {
     }
 
     try {
-      const content = await readFile(path.join(historyDir, filename))
+      const rawContent = await readFile(path.join(historyDir, filename))
+      if (side === 'after' && hasUnwantedImageMetadata(rawContent)) {
+        const cleaned = await stripImageMetadataBuffer(rawContent)
+        res.setHeader('Content-Type', cleaned.mimeType)
+        res.setHeader('Cache-Control', 'private, max-age=3600')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        res.end(cleaned.buffer)
+        return
+      }
       res.setHeader('Content-Type', mimeType || 'image/png')
       res.setHeader('Cache-Control', 'private, max-age=3600')
       res.setHeader('X-Content-Type-Options', 'nosniff')
-      res.end(content)
+      res.end(rawContent)
     } catch {
       res.status(404).end()
     }

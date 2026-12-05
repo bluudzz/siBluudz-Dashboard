@@ -25,10 +25,17 @@ test('all seven styles keep the full preservation rules and replace conflicting 
     if (preset.id !== 'strobist') assert.doesNotMatch(prompt, /PROFESSIONAL OFF-CAMERA STROBIST FLASH|Professional Off-Camera Strobist Flash|BACKGROUND HARUS RELATIF LEBIH GELAP/)
   }
   assert.match(buildRelightPrompt({ preset: 'slow_shutter' }), /slow shutter and direct camera flash.*dynamic motion trails/)
+  const slowStrongPrompt = buildRelightPrompt({ preset: 'slow_shutter', intensity: 'strong' })
+  assert.match(slowStrongPrompt, /OBJEK \/ SUBJEK UTAMA/)
+  assert.match(slowStrongPrompt, /PERKECUALIAN KHUSUS SLOW SHUTTER/)
   assert.match(buildRelightPrompt({ preset: 'smart_hdr' }), /iPhone 17 Pro Smart HDR.*not AI-generated artwork/)
 })
 
 test('every lighting control reaches the active recipe without contradictory option defaults', () => {
+  assert.deepEqual(
+    relightOptions.intensity.map((option) => option.id),
+    ['medium', 'strong']
+  )
   for (const [key, options] of Object.entries(relightOptions)) {
     for (const option of options) {
       const prompt = buildRelightPrompt({ [key]: option.id })
@@ -39,7 +46,6 @@ test('every lighting control reaches the active recipe without contradictory opt
   assert.match(buildRelightPrompt({ intensity: 'strong' }), /SUBJECT EXPOSURE: \+1 to \+1\.5 EV/)
   assert.match(buildRelightPrompt({ intensity: 'strong' }), /AMBIENT BACKGROUND: -1\.5 to -2 EV/)
   assert.match(buildRelightPrompt({ intensity: 'medium' }), /SUBJECT EXPOSURE: \+0\.5 to \+1 EV/)
-  assert.match(buildRelightPrompt({ intensity: 'subtle' }), /SUBJECT EXPOSURE: \+0\.25 to \+0\.5 EV/)
 })
 
 test('native resolution changes only the dimension rules, and long user guidance is not truncated', () => {

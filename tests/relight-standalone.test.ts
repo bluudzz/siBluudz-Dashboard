@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import express from 'express'
 import { existsSync, mkdtempSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
@@ -38,6 +38,7 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
 
   let imageEditCalls = 0
   let capturedPrompt = ''
+  let mockResponseImage = sampleDataUri
 
   const app = express()
   app.use(express.json({ limit: '16mb' }))
@@ -53,7 +54,7 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
         imageEditCalls += 1
         capturedPrompt = prompt
         return {
-          image: sampleDataUri,
+          image: mockResponseImage,
           model: 'ag/gemini-3.1-flash-image',
           output: { width: 24, height: 24, bytes: samplePng.length, format: 'png', requestedResolution: '2K', resolutionMatched: true },
         }
@@ -698,9 +699,135 @@ test('standalone Relight Studio isolates auth/users from main dashboard, enforce
   assert.equal(adminRevokeRes.status, 200)
   assert.equal((await adminRevokeRes.json()).revokedCount >= 1, true)
 
+  // Strip EXIF/tEXt/C2PA metadata on /process and legacy history downloads, and sanitize legacy subtle intensity
+  const { hasUnwantedImageMetadata } = await import('../server/image-metadata.js')
+  const metaBasePng = await sharp({
+    create: { width: 20, height: 20, channels: 3, background: { r: 120, g: 125, b: 130 } },
+  })
+    .withMetadata({
+      exif: { IFD0: { Software: 'Google AI', ImageDescription: 'Made with Google AI' } },
+    })
+    .png()
+    .toBuffer()
+  const withText = injectPngChunkBeforeIend(
+    metaBasePng,
+    'tEXt',
+    Buffer.from('Software\0Made with Google AI', 'latin1')
+  )
+  const dirtyPng = injectPngChunkBeforeIend(
+    withText,
+    'caBX',
+    Buffer.from('c2pa-manifest-stub', 'utf8')
+  )
+  assert.equal(hasUnwantedImageMetadata(dirtyPng), true)
+
+  const metaLoginRes = await fetch(`${origin}/api/relight/auth/login`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier: 'klien_satu', password: 'selfpass789' }),
+  })
+  assert.equal(metaLoginRes.status, 200)
+  const metaToken = extractCookieValue(metaLoginRes, 'relight_session')
+  assert.ok(metaToken)
+
+  mockResponseImage = `data:image/png;base64,${dirtyPng.toString('base64')}`
+  const dirtyProcRes = await fetch(`${origin}/api/relight/process`, {
+    method: 'POST',
+    headers: {
+      Cookie: `relight_session=${metaToken}`,
+      Origin: origin,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      sourceImage: sampleDataUri,
+      settings: { preset: 'slow_shutter', intensity: 'strong' },
+      resolution: '2K',
+    }),
+  })
+  mockResponseImage = sampleDataUri
+  assert.equal(dirtyProcRes.status, 200)
+  const dirtyProcJson = await dirtyProcRes.json()
+  const returnedBuf = Buffer.from(
+    dirtyProcJson.image.slice(dirtyProcJson.image.indexOf(',') + 1),
+    'base64'
+  )
+  assert.equal(hasUnwantedImageMetadata(returnedBuf), false)
+  const returnedMeta = await sharp(returnedBuf).metadata()
+  assert.equal(returnedMeta.exif, undefined)
+  assert.equal(returnedMeta.xmp, undefined)
+  assert.equal(returnedMeta.iptc, undefined)
+  assert.equal(Buffer.from(returnedBuf).includes('Made with Google AI'), false)
+  assert.equal(Buffer.from(returnedBuf).includes('c2pa-manifest-stub'), false)
+
+  const savedHistoryBuf = await readFile(join(historyDir, `${dirtyProcJson.historyItem.id}-after.png`))
+  assert.equal(hasUnwantedImageMetadata(savedHistoryBuf), false)
+
+  await writeFile(join(historyDir, 'legacy-dirty-after.png'), dirtyPng)
+  db.prepare(
+    `insert into relight_history (id, user_id, preset, settings_json, after_filename, after_mime)
+     values (?, ?, ?, ?, ?, ?)`
+  ).run(
+    'legacy-dirty-item',
+    createdUser.id,
+    'strobist',
+    JSON.stringify({ preset: 'strobist', intensity: 'subtle' }),
+    'legacy-dirty-after.png',
+    'image/png'
+  )
+
+  const legacyHistRes = await fetch(`${origin}/api/relight/history`, {
+    headers: { Cookie: `relight_session=${metaToken}` },
+  })
+  assert.equal(legacyHistRes.status, 200)
+  const legacyHistJson = await legacyHistRes.json()
+  const legacyItem = legacyHistJson.items.find((item: { id: string }) => item.id === 'legacy-dirty-item')
+  assert.ok(legacyItem)
+  assert.equal(legacyItem.settings.intensity, 'medium')
+
+  const dirtyFetchRes = await fetch(`${origin}${legacyItem.afterUrl}`, {
+    headers: { Cookie: `relight_session=${metaToken}` },
+  })
+  assert.equal(dirtyFetchRes.status, 200)
+  const servedLegacyBuf = Buffer.from(await dirtyFetchRes.arrayBuffer())
+  assert.equal(hasUnwantedImageMetadata(servedLegacyBuf), false)
+  assert.equal(servedLegacyBuf.includes('Made with Google AI'), false)
+  assert.equal(servedLegacyBuf.includes('c2pa-manifest-stub'), false)
+
+  await fetch(`${origin}/api/admin/relight/users/${createdUser.id}/history`, {
+    method: 'DELETE',
+    headers: { Cookie: 'sibluudz_session=main-admin-tok', Origin: origin },
+  })
+
   const delUser = await fetch(`${origin}/api/admin/relight/users/${createdUser.id}`, {
     method: 'DELETE',
     headers: { Cookie: 'sibluudz_session=main-admin-tok', Origin: origin },
   })
   assert.equal(delUser.status, 204)
 })
+
+function crc32Png(buf: Buffer): number {
+  let crc = 0xffffffff
+  for (let i = 0; i < buf.length; i += 1) {
+    crc ^= buf[i]
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function injectPngChunkBeforeIend(pngBuffer: Buffer, type: string, data: Buffer): Buffer {
+  const iendOffset = pngBuffer.length - 12
+  const typeAndData = Buffer.concat([Buffer.from(type, 'ascii'), data])
+  const lengthBuf = Buffer.alloc(4)
+  lengthBuf.writeUInt32BE(data.length, 0)
+  const crcBuf = Buffer.alloc(4)
+  crcBuf.writeUInt32BE(crc32Png(typeAndData), 0)
+  return Buffer.concat([
+    pngBuffer.subarray(0, iendOffset),
+    lengthBuf,
+    typeAndData,
+    crcBuf,
+    pngBuffer.subarray(iendOffset),
+  ])
+}

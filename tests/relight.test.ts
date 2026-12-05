@@ -13,6 +13,7 @@ test('relight settings reject unknown values and keep a usable default', () => {
     assert.throws(() => normalizeRelightSettings({ preset: removed }), /preset/i)
   }
   assert.deepEqual(relightPresets.map((p) => p.id), ['strobist', 'slow_shutter', 'smart_hdr', 'direct_flash', 'film_flash', 'softbox', 'backlit_rim'])
+  assert.throws(() => normalizeRelightSettings({ intensity: 'subtle' }), /intensity/i)
   assert.throws(() => normalizeRelightSettings({ intensity: 'extreme' }), /intensity/i)
   assert.throws(() => normalizeRelightSettings(null), /pengaturan/i)
   assert.equal(normalizeRelightSettings({}).preset, 'strobist')
@@ -95,7 +96,7 @@ test('relight API sends one source photo, applies controls, logs usage and rejec
   assert.equal((await request({ sourceImage: source, model: 'test/text-model' })).status, 400)
   assert.equal((await request({ sourceImage: source, model: 'test/vision-only' })).status, 400)
   assert.equal(calls.length, 0)
-  const response = await request({ sourceImage: source, model: 'test/image-editor', settings: { preset: 'film_flash', intensity: 'subtle', pattern: 'leaves' }, instructions: 'Jaga detail kain.', resolution: '2K' })
+  const response = await request({ sourceImage: source, model: 'test/image-editor', settings: { preset: 'film_flash', intensity: 'medium', pattern: 'leaves' }, instructions: 'Jaga detail kain.', resolution: '2K' })
   assert.equal(response.status, 200)
   const result = await response.json()
   assert.equal(result.image, source)

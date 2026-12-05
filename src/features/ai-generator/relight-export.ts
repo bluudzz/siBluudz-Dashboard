@@ -245,7 +245,7 @@ export async function exportRelightImage({
     if (!rawBlob) return null
 
     const rawExt = extFromMimeOrUrl(rawBlob.type, resultFormat)
-    if (rawBlob.size <= EXPORT_LOSSLESS_MAX_BYTES) {
+    if (resultImageUrl.startsWith('data:image/') && rawBlob.size <= EXPORT_LOSSLESS_MAX_BYTES) {
       return { blob: rawBlob, ext: rawExt, width: 0, height: 0 }
     }
 
