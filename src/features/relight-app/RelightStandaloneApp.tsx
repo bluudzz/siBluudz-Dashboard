@@ -2,6 +2,7 @@ import * as React from 'react'
 import {
   AlertTriangle,
   ArrowLeftRight,
+  ChevronDown,
   Clock,
   Download,
   ExternalLink,
@@ -67,7 +68,7 @@ interface RelightOutput {
 }
 
 type Stage = 'picker' | 'editor' | 'history' | 'account'
-type ControlDeckTab = 'main' | 'detail' | 'notes'
+type StudioSheetTab = 'preset' | 'main' | 'detail' | 'notes'
 type ResolutionChoice = 'auto' | Exclude<RelightResolution, '1K'>
 
 const ALL_RESOLUTIONS: { id: ResolutionChoice; label: string }[] = [
@@ -224,7 +225,7 @@ export function RelightStandaloneApp() {
 
   // Workspace stages & controls
   const [stage, setStage] = React.useState<Stage>('picker')
-  const [deckTab, setDeckTab] = React.useState<ControlDeckTab>('main')
+  const [studioSheet, setStudioSheet] = React.useState<StudioSheetTab | null>(null)
   const [settings, setSettings] = React.useState<RelightSettings>({ ...defaultRelightSettings })
   const [resolution, setResolution] = React.useState<ResolutionChoice>('auto')
   const userTouchedResolutionRef = React.useRef(false)
@@ -313,6 +314,22 @@ export function RelightStandaloneApp() {
       return prev
     })
   }, [])
+
+  const activeStudioSheet = stage === 'editor' ? studioSheet : null
+
+  const closeStudioSheet = React.useCallback(() => {
+    setStudioSheet(null)
+    resetMobileViewport()
+  }, [])
+
+  React.useEffect(() => {
+    if (!activeStudioSheet) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeStudioSheet()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [activeStudioSheet, closeStudioSheet])
 
   const resetView = React.useCallback(() => {
     panStartRef.current = null
@@ -831,6 +848,8 @@ export function RelightStandaloneApp() {
 
   const handleProcess = async () => {
     if (!source || processing) return
+    setStudioSheet(null)
+    resetMobileViewport()
     setProcessing(true)
     setEditorError('')
     try {
@@ -1130,6 +1149,50 @@ export function RelightStandaloneApp() {
   const availableResolutions = siteConfig.allow4k
     ? ALL_RESOLUTIONS
     : ALL_RESOLUTIONS.filter((opt) => opt.id !== '4K')
+  const defaultResForSite: ResolutionChoice =
+    !siteConfig.allow4k && siteConfig.defaultResolution === '4K'
+      ? '2K'
+      : siteConfig.defaultResolution
+
+  const intensityLabel =
+    relightOptions.intensity.find((o) => o.id === settings.intensity)?.label ?? 'Sedang'
+  const temperatureLabel =
+    relightOptions.temperature.find((o) => o.id === settings.temperature)?.label ?? 'Netral'
+  const directionLabel =
+    relightOptions.direction.find((o) => o.id === settings.direction)?.label ?? 'Otomatis'
+  const shadowsLabel =
+    relightOptions.shadows.find((o) => o.id === settings.shadows)?.label ?? 'Normal'
+  const patternLabel =
+    relightOptions.pattern.find((o) => o.id === settings.pattern)?.label ?? 'Tanpa'
+  const resSummary = resolution === 'auto' ? 'Auto' : resolution
+
+  const mainToolSummary = `${intensityLabel} · ${temperatureLabel} · ${resSummary}`
+  const detailToolSummary =
+    settings.pattern !== 'none'
+      ? `${directionLabel} · ${shadowsLabel} · ${patternLabel}`
+      : `${directionLabel} · ${shadowsLabel}`
+  const hasCustomMain =
+    settings.intensity !== defaultRelightSettings.intensity ||
+    settings.temperature !== defaultRelightSettings.temperature ||
+    resolution !== defaultResForSite
+  const hasCustomDetail =
+    settings.direction !== defaultRelightSettings.direction ||
+    settings.shadows !== defaultRelightSettings.shadows ||
+    settings.pattern !== defaultRelightSettings.pattern
+  const hasNotes = instructions.trim().length > 0
+  const isModifiedFromDefault = hasCustomMain || hasCustomDetail || hasNotes
+  const canProcessNow =
+    Boolean(source) && !processing && configured && !quotaDepleted && !siteConfig.maintenanceMode
+
+  const handleResetLightingSettings = () => {
+    setSettings((prev) => ({
+      ...defaultRelightSettings,
+      preset: prev.preset,
+    }))
+    setInstructions('')
+    userTouchedResolutionRef.current = false
+    setResolution(defaultResForSite)
+  }
 
   const baseRendered = getRenderedImageSize(
     viewportSize.width,
@@ -1363,564 +1426,457 @@ export function RelightStandaloneApp() {
             </section>
           )}
 
-          {/* Stage: Studio Editor (Mobile-First Workbench) */}
+          {/* Stage: Studio Editor (Fixed Viewport Darkroom + Popup Tool Tray) */}
           {stage === 'editor' && (
             <section className="rs-editor-stage" aria-label="Studio Editor Pencahayaan">
-              <div className="rs-editor-head">
-                <div className="rs-editor-title-group">
-                  <h1>{activePreset.label}</h1>
-                  <p>{activePreset.description}</p>
-                </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange={(e) => {
+                  handlePhotoFile(e.target.files?.[0])
+                  e.currentTarget.value = ''
+                }}
+              />
 
-                {source && (
-                  <div className="rs-editor-head-actions">
+              {/* Compact Fixed Studio Top Bar */}
+              <div className="rs-studio-top-strip">
+                <div className="rs-studio-top-left">
+                  <button
+                    type="button"
+                    className="rs-studio-preset-trigger"
+                    disabled={processing}
+                    onClick={() => setStudioSheet('preset')}
+                    aria-haspopup="dialog"
+                    aria-expanded={studioSheet === 'preset'}
+                  >
+                    <span className="rs-studio-preset-name">{activePreset.label}</span>
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </button>
+
+                  {source && (
                     <button
                       type="button"
-                      className="rs-secondary-btn"
+                      className="rs-studio-photo-btn"
                       disabled={processing}
                       onClick={() => fileInputRef.current?.click()}
                     >
-                      <ImagePlus size={15} />
+                      <ImagePlus size={14} />
                       <span>Ganti Foto</span>
                     </button>
-                    {result && (
-                      <button
-                        type="button"
-                        className="rs-secondary-btn rs-desktop-only-btn"
-                        disabled={exporting || processing}
-                        onClick={() => void handleDownloadResult()}
-                      >
-                        {exporting ? <Loader2 size={15} className="rs-spin" /> : <Download size={15} />}
-                        <span>{exporting ? 'Menyiapkan...' : 'Unduh Hasil'}</span>
-                      </button>
-                    )}
+                  )}
+                </div>
+
+                {source && (
+                  <div className="rs-zoom-controls" role="group" aria-label="Kontrol perbesaran">
+                    <button
+                      type="button"
+                      className="rs-zoom-btn"
+                      aria-label="Perkecil tampilan"
+                      disabled={view.zoom <= MIN_ZOOM}
+                      onClick={() => stepZoom(-1)}
+                    >
+                      <ZoomOut size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="rs-zoom-reset rs-num"
+                      title="Kembalikan ukuran 100%"
+                      onClick={() => resetView()}
+                    >
+                      {Math.round(view.zoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      className="rs-zoom-btn"
+                      aria-label="Perbesar tampilan"
+                      disabled={view.zoom >= MAX_ZOOM}
+                      onClick={() => stepZoom(1)}
+                    >
+                      <ZoomIn size={14} />
+                    </button>
                   </div>
                 )}
               </div>
 
-              {/* Touch-Scrollable Preset Strip */}
-              <div className="rs-preset-strip" role="tablist" aria-label="Ganti cepat gaya pencahayaan">
-                {presetList.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={settings.preset === preset.id}
-                    className={`rs-preset-pill${settings.preset === preset.id ? ' is-active' : ''}`}
-                    disabled={processing}
-                    onClick={() => setSettings((prev) => ({ ...prev, preset: preset.id }))}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-
               {editorError && (
-                <div className="rs-alert" role="alert">
-                  <AlertTriangle size={16} />
+                <div className="rs-alert rs-studio-inline-alert" role="alert">
+                  <AlertTriangle size={15} />
                   <span>{editorError}</span>
+                  <button
+                    type="button"
+                    className="rs-alert-dismiss"
+                    aria-label="Tutup pesan kesalahan"
+                    onClick={() => setEditorError('')}
+                  >
+                    <X size={14} />
+                  </button>
                 </div>
               )}
 
-              <div className="rs-editor-grid">
-                {/* Left / Top: Photo Viewport */}
-                <div className="rs-canvas-card">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    hidden
-                    onChange={(e) => {
-                      handlePhotoFile(e.target.files?.[0])
-                      e.currentTarget.value = ''
+              {!editorError && result?.warning && (
+                <div className="rs-alert is-warn rs-studio-inline-alert" role="status">
+                  <AlertTriangle size={15} />
+                  <span>{result.warning}</span>
+                  <button
+                    type="button"
+                    className="rs-alert-dismiss"
+                    aria-label="Tutup catatan"
+                    onClick={() =>
+                      setResult((prev) => (prev ? { ...prev, warning: undefined } : prev))
+                    }
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+
+              {/* Fixed Centerpiece Photo Canvas */}
+              <div className="rs-studio-canvas-frame">
+                {!source ? (
+                  <div
+                    className={`rs-dropzone${draggingFile ? ' is-dragging' : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => fileInputRef.current?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        fileInputRef.current?.click()
+                      }
                     }}
-                  />
-
-                  {!source ? (
-                    <div
-                      className={`rs-dropzone${draggingFile ? ' is-dragging' : ''}`}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => fileInputRef.current?.click()}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          fileInputRef.current?.click()
-                        }
-                      }}
-                      onDragOver={(e) => {
-                        e.preventDefault()
-                        setDraggingFile(true)
-                      }}
-                      onDragLeave={() => setDraggingFile(false)}
-                      onDrop={(e) => {
-                        e.preventDefault()
-                        setDraggingFile(false)
-                        handlePhotoFile(e.dataTransfer.files?.[0])
-                      }}
-                    >
-                      <div className="rs-dropzone-icon">
-                        <ImagePlus size={22} />
-                      </div>
-                      <strong>Ketuk untuk memilih foto atau tarik ke area ini</strong>
-                      <span>Mendukung JPG, PNG, atau WEBP hingga 6 MB (resolusi utuh terjaga).</span>
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setDraggingFile(true)
+                    }}
+                    onDragLeave={() => setDraggingFile(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setDraggingFile(false)
+                      handlePhotoFile(e.dataTransfer.files?.[0])
+                    }}
+                  >
+                    <div className="rs-dropzone-icon">
+                      <ImagePlus size={22} />
                     </div>
-                  ) : (
-                    <>
-                      <div className="rs-zoom-toolbar">
-                        <span className="rs-file-name" title={source.name}>
-                          {source.name}
-                        </span>
-                        <div className="rs-zoom-controls" role="group" aria-label="Kontrol perbesaran">
-                          <button
-                            type="button"
-                            className="rs-zoom-btn"
-                            aria-label="Perkecil tampilan"
-                            disabled={view.zoom <= MIN_ZOOM}
-                            onClick={() => stepZoom(-1)}
-                          >
-                            <ZoomOut size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="rs-zoom-reset rs-num"
-                            title="Kembalikan ukuran 100%"
-                            onClick={() => resetView()}
-                          >
-                            {Math.round(view.zoom * 100)}%
-                          </button>
-                          <button
-                            type="button"
-                            className="rs-zoom-btn"
-                            aria-label="Perbesar tampilan"
-                            disabled={view.zoom >= MAX_ZOOM}
-                            onClick={() => stepZoom(1)}
-                          >
-                            <ZoomIn size={14} />
-                          </button>
-                        </div>
-                      </div>
+                    <strong>Ketuk untuk memilih foto atau tarik ke area ini</strong>
+                    <span>Mendukung JPG, PNG, atau WEBP hingga 6 MB (resolusi utuh terjaga).</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="rs-viewer-box">
+                      <figure
+                        ref={viewportRef}
+                        className="rs-zoom-viewport"
+                        data-zoomed={view.zoom > 1}
+                        data-transformed={isTransformed}
+                        data-panning={panning}
+                        onDoubleClick={() => {
+                          if (isTransformed) resetView()
+                        }}
+                        onPointerDown={(event) => {
+                          if (event.pointerType === 'touch' && view.zoom <= 1) return
+                          if (event.button !== 0 && event.button !== 1) return
+                          const targetEl = event.target as HTMLElement | null
+                          if (targetEl?.closest('.rs-zoom-divider')) return
+                          event.preventDefault()
+                          panStartRef.current = {
+                            pointerId: event.pointerId,
+                            clientX: event.clientX,
+                            clientY: event.clientY,
+                            startX: view.x,
+                            startY: view.y,
+                          }
+                          event.currentTarget.setPointerCapture(event.pointerId)
+                          setPanning(true)
+                        }}
+                        onPointerMove={(event) => {
+                          const start = panStartRef.current
+                          if (!start || start.pointerId !== event.pointerId) return
+                          const metrics = getViewportMetrics(event.currentTarget)
+                          const width = metrics?.rendered.width ?? 0
+                          const height = metrics?.rendered.height ?? 0
+                          const dx = event.clientX - start.clientX
+                          const dy = event.clientY - start.clientY
+                          const clamped = clampPan(start.startX + dx, start.startY + dy, view.zoom, width, height)
+                          setView((prev) => ({ ...prev, ...clamped }))
+                        }}
+                        onPointerUp={(event) => {
+                          if (panStartRef.current?.pointerId !== event.pointerId) return
+                          panStartRef.current = null
+                          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                            event.currentTarget.releasePointerCapture(event.pointerId)
+                          }
+                          setPanning(false)
+                        }}
+                        onPointerCancel={(event) => {
+                          if (panStartRef.current?.pointerId !== event.pointerId) return
+                          panStartRef.current = null
+                          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                            event.currentTarget.releasePointerCapture(event.pointerId)
+                          }
+                          setPanning(false)
+                        }}
+                      >
+                        {result ? (
+                          <div ref={comparisonRef} className="rs-zoom-comparison">
+                            <div className="rs-zoom-stage" style={zoomStyle}>
+                              <img
+                                src={result.source.data}
+                                alt="Foto dasar pembanding"
+                                decoding="sync"
+                                draggable={false}
+                                onLoad={handleCanvasImageLoad}
+                              />
+                              <img
+                                className="rs-zoom-blended"
+                                src={result.image}
+                                alt={`Hasil ${activePreset.label}`}
+                                style={{ opacity: strength / 100 }}
+                                decoding="sync"
+                                draggable={false}
+                              />
+                            </div>
 
-                      <div className="rs-viewer-box">
-                        <figure
-                          ref={viewportRef}
-                          className="rs-zoom-viewport"
-                          data-zoomed={view.zoom > 1}
-                          data-transformed={isTransformed}
-                          data-panning={panning}
-                          onDoubleClick={() => {
-                            if (isTransformed) resetView()
-                          }}
-                          onPointerDown={(event) => {
-                            if (event.pointerType === 'touch' && view.zoom <= 1) return
-                            if (event.button !== 0 && event.button !== 1) return
-                            const targetEl = event.target as HTMLElement | null
-                            if (targetEl?.closest('.rs-zoom-divider')) return
-                            event.preventDefault()
-                            panStartRef.current = {
-                              pointerId: event.pointerId,
-                              clientX: event.clientX,
-                              clientY: event.clientY,
-                              startX: view.x,
-                              startY: view.y,
-                            }
-                            event.currentTarget.setPointerCapture(event.pointerId)
-                            setPanning(true)
-                          }}
-                          onPointerMove={(event) => {
-                            const start = panStartRef.current
-                            if (!start || start.pointerId !== event.pointerId) return
-                            const metrics = getViewportMetrics(event.currentTarget)
-                            const width = metrics?.rendered.width ?? 0
-                            const height = metrics?.rendered.height ?? 0
-                            const dx = event.clientX - start.clientX
-                            const dy = event.clientY - start.clientY
-                            const clamped = clampPan(start.startX + dx, start.startY + dy, view.zoom, width, height)
-                            setView((prev) => ({ ...prev, ...clamped }))
-                          }}
-                          onPointerUp={(event) => {
-                            if (panStartRef.current?.pointerId !== event.pointerId) return
-                            panStartRef.current = null
-                            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                              event.currentTarget.releasePointerCapture(event.pointerId)
-                            }
-                            setPanning(false)
-                          }}
-                          onPointerCancel={(event) => {
-                            if (panStartRef.current?.pointerId !== event.pointerId) return
-                            panStartRef.current = null
-                            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                              event.currentTarget.releasePointerCapture(event.pointerId)
-                            }
-                            setPanning(false)
-                          }}
-                        >
-                          {result ? (
-                            <div ref={comparisonRef} className="rs-zoom-comparison">
+                            <div
+                              className="rs-zoom-original"
+                              style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
+                            >
                               <div className="rs-zoom-stage" style={zoomStyle}>
                                 <img
                                   src={result.source.data}
-                                  alt="Foto dasar pembanding"
-                                  decoding="sync"
-                                  draggable={false}
-                                  onLoad={handleCanvasImageLoad}
-                                />
-                                <img
-                                  className="rs-zoom-blended"
-                                  src={result.image}
-                                  alt={`Hasil ${activePreset.label}`}
-                                  style={{ opacity: strength / 100 }}
+                                  alt="Foto asli"
                                   decoding="sync"
                                   draggable={false}
                                 />
                               </div>
+                            </div>
 
-                              <div
-                                className="rs-zoom-original"
-                                style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
-                              >
-                                <div className="rs-zoom-stage" style={zoomStyle}>
-                                  <img
-                                    src={result.source.data}
-                                    alt="Foto asli"
-                                    decoding="sync"
-                                    draggable={false}
-                                  />
-                                </div>
-                              </div>
+                            <span className="rs-compare-tag is-before">Asli</span>
+                            <span className="rs-compare-tag is-after rs-num">
+                              {strength < 100 ? `${activePreset.label} ${strength}%` : activePreset.label}
+                            </span>
 
-                              <span className="rs-compare-tag is-before">Asli</span>
-                              <span className="rs-compare-tag is-after rs-num">
-                                {strength < 100 ? `${activePreset.label} ${strength}%` : activePreset.label}
-                              </span>
-
-                              <div
-                                className="rs-zoom-divider"
-                                role="slider"
-                                tabIndex={0}
-                                aria-label="Geser pembatas foto asli dan hasil"
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                aria-valuenow={comparePos}
-                                style={{ left: `${comparePos}%` }}
-                                onDoubleClick={(event) => event.stopPropagation()}
-                                onPointerDown={(event) => {
-                                  if (event.button !== 0) return
-                                  event.stopPropagation()
+                            <div
+                              className="rs-zoom-divider"
+                              role="slider"
+                              tabIndex={0}
+                              aria-label="Geser pembatas foto asli dan hasil"
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={comparePos}
+                              style={{ left: `${comparePos}%` }}
+                              onDoubleClick={(event) => event.stopPropagation()}
+                              onPointerDown={(event) => {
+                                if (event.button !== 0) return
+                                event.stopPropagation()
+                                event.preventDefault()
+                                dividerDragRef.current = event.pointerId
+                                event.currentTarget.setPointerCapture(event.pointerId)
+                                updateCompareFromClientX(event.clientX)
+                              }}
+                              onPointerMove={(event) => {
+                                if (dividerDragRef.current !== event.pointerId) return
+                                event.stopPropagation()
+                                updateCompareFromClientX(event.clientX)
+                              }}
+                              onPointerUp={(event) => {
+                                if (dividerDragRef.current !== event.pointerId) return
+                                event.stopPropagation()
+                                dividerDragRef.current = null
+                                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                                  event.currentTarget.releasePointerCapture(event.pointerId)
+                                }
+                              }}
+                              onPointerCancel={(event) => {
+                                if (dividerDragRef.current !== event.pointerId) return
+                                dividerDragRef.current = null
+                                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                                  event.currentTarget.releasePointerCapture(event.pointerId)
+                                }
+                              }}
+                              onKeyDown={(event) => {
+                                const step = event.shiftKey ? 10 : 2
+                                if (event.key === 'ArrowLeft') {
                                   event.preventDefault()
-                                  dividerDragRef.current = event.pointerId
-                                  event.currentTarget.setPointerCapture(event.pointerId)
-                                  updateCompareFromClientX(event.clientX)
-                                }}
-                                onPointerMove={(event) => {
-                                  if (dividerDragRef.current !== event.pointerId) return
-                                  event.stopPropagation()
-                                  updateCompareFromClientX(event.clientX)
-                                }}
-                                onPointerUp={(event) => {
-                                  if (dividerDragRef.current !== event.pointerId) return
-                                  event.stopPropagation()
-                                  dividerDragRef.current = null
-                                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                                    event.currentTarget.releasePointerCapture(event.pointerId)
-                                  }
-                                }}
-                                onPointerCancel={(event) => {
-                                  if (dividerDragRef.current !== event.pointerId) return
-                                  dividerDragRef.current = null
-                                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                                    event.currentTarget.releasePointerCapture(event.pointerId)
-                                  }
-                                }}
-                                onKeyDown={(event) => {
-                                  const step = event.shiftKey ? 10 : 2
-                                  if (event.key === 'ArrowLeft') {
-                                    event.preventDefault()
-                                    setComparePos((prev) => Math.max(0, prev - step))
-                                  } else if (event.key === 'ArrowRight') {
-                                    event.preventDefault()
-                                    setComparePos((prev) => Math.min(100, prev + step))
-                                  } else if (event.key === 'Home') {
-                                    event.preventDefault()
-                                    setComparePos(0)
-                                  } else if (event.key === 'End') {
-                                    event.preventDefault()
-                                    setComparePos(100)
-                                  }
-                                }}
-                              >
-                                <span aria-hidden="true">
-                                  <ArrowLeftRight size={15} />
-                                </span>
-                              </div>
+                                  setComparePos((prev) => Math.max(0, prev - step))
+                                } else if (event.key === 'ArrowRight') {
+                                  event.preventDefault()
+                                  setComparePos((prev) => Math.min(100, prev + step))
+                                } else if (event.key === 'Home') {
+                                  event.preventDefault()
+                                  setComparePos(0)
+                                } else if (event.key === 'End') {
+                                  event.preventDefault()
+                                  setComparePos(100)
+                                }
+                              }}
+                            >
+                              <span aria-hidden="true">
+                                <ArrowLeftRight size={15} />
+                              </span>
                             </div>
-                          ) : (
-                            <div className="rs-zoom-photo-viewport">
-                              <div className="rs-zoom-stage" style={zoomStyle}>
-                                <img
-                                  src={source.data}
-                                  alt={source.name}
-                                  decoding="sync"
-                                  draggable={false}
-                                  onLoad={handleCanvasImageLoad}
-                                />
-                              </div>
+                          </div>
+                        ) : (
+                          <div className="rs-zoom-photo-viewport">
+                            <div className="rs-zoom-stage" style={zoomStyle}>
+                              <img
+                                src={source.data}
+                                alt={source.name}
+                                decoding="sync"
+                                draggable={false}
+                                onLoad={handleCanvasImageLoad}
+                              />
                             </div>
-                          )}
-                        </figure>
-
-                        {processing && (
-                          <div className="rs-viewer-busy">
-                            <Loader2 size={26} className="rs-spin" />
-                            <span>Memproses pencahayaan {activePreset.label}...</span>
                           </div>
                         )}
-                      </div>
+                      </figure>
 
-                      {result && (
-                        <div className="rs-strength-bar">
-                          <label htmlFor="rs-strength">Kekuatan Efek</label>
-                          <input
-                            id="rs-strength"
-                            type="range"
-                            min={0}
-                            max={100}
-                            value={strength}
-                            onChange={(e) => {
-                              setStrength(Number(e.target.value))
-                              setIosSheet(null)
-                            }}
-                          />
-                          <span className="rs-num">{strength}%</span>
+                      {processing && (
+                        <div className="rs-viewer-busy">
+                          <Loader2 size={26} className="rs-spin" />
+                          <span>Memproses pencahayaan {activePreset.label}...</span>
                         </div>
                       )}
-
-                      {result?.warning && (
-                        <div className="rs-alert is-warn" role="status">
-                          <AlertTriangle size={15} />
-                          <span>{result.warning}</span>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                {/* Right / Bottom: Control Deck */}
-                <div className="rs-controls-card">
-                  {/* Mobile Segmented Deck Switcher */}
-                  <div className="rs-deck-tabs" role="tablist" aria-label="Kelompok pengaturan cahaya">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={deckTab === 'main'}
-                      className={`rs-deck-tab${deckTab === 'main' ? ' is-active' : ''}`}
-                      onClick={() => setDeckTab('main')}
-                    >
-                      Utama
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={deckTab === 'detail'}
-                      className={`rs-deck-tab${deckTab === 'detail' ? ' is-active' : ''}`}
-                      onClick={() => setDeckTab('detail')}
-                    >
-                      Arah &amp; Bayangan
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={deckTab === 'notes'}
-                      className={`rs-deck-tab${deckTab === 'notes' ? ' is-active' : ''}`}
-                      onClick={() => setDeckTab('notes')}
-                    >
-                      Arahan
-                    </button>
-                  </div>
-
-                  {/* Group 1: Utama */}
-                  <div className={`rs-deck-section${deckTab === 'main' ? ' is-visible' : ''}`}>
-                    <div className="rs-control-group">
-                      <span className="rs-control-label">Intensitas Cahaya</span>
-                      <div className="rs-seg-grid is-two">
-                        {relightOptions.intensity.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            className={`rs-seg-btn${settings.intensity === opt.id ? ' is-active' : ''}`}
-                            disabled={processing}
-                            onClick={() => setSettings((prev) => ({ ...prev, intensity: opt.id }))}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
                     </div>
-
-                    <div className="rs-control-group">
-                      <span className="rs-control-label">Suhu Warna</span>
-                      <div className="rs-seg-grid">
-                        {relightOptions.temperature.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            className={`rs-seg-btn${settings.temperature === opt.id ? ' is-active' : ''}`}
-                            disabled={processing}
-                            onClick={() => setSettings((prev) => ({ ...prev, temperature: opt.id }))}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="rs-control-group">
-                      <span className="rs-control-label">Resolusi Output</span>
-                      <div className="rs-seg-grid">
-                        {availableResolutions.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            className={`rs-seg-btn rs-num${resolution === opt.id ? ' is-active' : ''}`}
-                            disabled={processing}
-                            onClick={() => {
-                              userTouchedResolutionRef.current = true
-                              setResolution(opt.id)
-                            }}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Group 2: Arah, Bayangan & Pola */}
-                  <div className={`rs-deck-section${deckTab === 'detail' ? ' is-visible' : ''}`}>
-                    <div className="rs-control-group">
-                      <span className="rs-control-label">Arah Cahaya</span>
-                      <div className="rs-seg-grid is-five">
-                        {relightOptions.direction.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            className={`rs-seg-btn${settings.direction === opt.id ? ' is-active' : ''}`}
-                            disabled={processing}
-                            onClick={() => setSettings((prev) => ({ ...prev, direction: opt.id }))}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="rs-control-group">
-                      <span className="rs-control-label">Karakter Bayangan</span>
-                      <div className="rs-seg-grid">
-                        {relightOptions.shadows.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            className={`rs-seg-btn${settings.shadows === opt.id ? ' is-active' : ''}`}
-                            disabled={processing}
-                            onClick={() => setSettings((prev) => ({ ...prev, shadows: opt.id }))}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="rs-control-group">
-                      <span className="rs-control-label">Pola Bayangan</span>
-                      <div className="rs-seg-grid is-four">
-                        {relightOptions.pattern.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            className={`rs-seg-btn${settings.pattern === opt.id ? ' is-active' : ''}`}
-                            disabled={processing}
-                            onClick={() => setSettings((prev) => ({ ...prev, pattern: opt.id }))}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Group 3: Arahan Tambahan */}
-                  <div className={`rs-deck-section${deckTab === 'notes' ? ' is-visible' : ''}`}>
-                    <div className="rs-control-group">
-                      <label htmlFor="rs-instructions" className="rs-control-label">
-                        Arahan Tambahan (Opsional)
-                      </label>
-                      <textarea
-                        id="rs-instructions"
-                        className="rs-textarea"
-                        maxLength={4000}
-                        value={instructions}
-                        onChange={(e) => setInstructions(e.target.value)}
-                        placeholder="Contoh: fokuskan sorotan lembut pada wajah dan biarkan latar belakang tetap redup."
-                        disabled={processing}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Desktop Submit + Sticky Mobile Action Bar */}
-                  <div className="rs-studio-action-bar">
-                    {quotaDepleted && siteConfig.supportUrl ? (
-                      <a
-                        href={siteConfig.supportUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rs-primary-btn rs-action-main"
-                      >
-                        <ExternalLink size={16} />
-                        <span>Kuota Habis · {siteConfig.supportLabel || 'Isi Ulang'}</span>
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        className="rs-primary-btn rs-action-main"
-                        disabled={
-                          !source ||
-                          processing ||
-                          !configured ||
-                          quotaDepleted ||
-                          siteConfig.maintenanceMode
-                        }
-                        onClick={() => void handleProcess()}
-                      >
-                        {processing && <Loader2 size={16} className="rs-spin" />}
-                        <span>
-                          {processing
-                            ? 'Memproses Foto...'
-                            : siteConfig.maintenanceMode
-                              ? 'Sedang Pemeliharaan'
-                              : quotaDepleted
-                                ? 'Saldo Kuota Habis'
-                                : !source
-                                  ? 'Pilih Foto Terlebih Dahulu'
-                                  : result
-                                    ? 'Proses Ulang'
-                                    : 'Proses Relight'}
-                        </span>
-                      </button>
-                    )}
 
                     {result && (
-                      <button
-                        type="button"
-                        className="rs-secondary-btn rs-action-download"
-                        disabled={exporting || processing}
-                        onClick={() => void handleDownloadResult()}
-                      >
-                        {exporting ? <Loader2 size={16} className="rs-spin" /> : <Download size={16} />}
-                        <span>{exporting ? 'Menyiapkan...' : 'Unduh'}</span>
-                      </button>
+                      <div className="rs-strength-bar">
+                        <label htmlFor="rs-strength">Kekuatan Efek</label>
+                        <input
+                          id="rs-strength"
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={strength}
+                          onChange={(e) => {
+                            setStrength(Number(e.target.value))
+                            setIosSheet(null)
+                          }}
+                        />
+                        <span className="rs-num">{strength}%</span>
+                      </div>
                     )}
-                  </div>
+                  </>
+                )}
+              </div>
+
+              {/* Bottom Dock: 4 Popup Tool Triggers + Primary Action Bar */}
+              <div className="rs-studio-dock">
+                <div className="rs-tool-tray" role="group" aria-label="Menu pengaturan pencahayaan">
+                  <button
+                    type="button"
+                    className={`rs-tool-chip${studioSheet === 'preset' ? ' is-open' : ''}`}
+                    disabled={processing}
+                    onClick={() => setStudioSheet('preset')}
+                    aria-haspopup="dialog"
+                    aria-expanded={studioSheet === 'preset'}
+                  >
+                    <span className="rs-tool-chip-top">
+                      <span>Gaya</span>
+                    </span>
+                    <span className="rs-tool-chip-sub">{activePreset.label}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`rs-tool-chip${studioSheet === 'main' ? ' is-open' : ''}`}
+                    disabled={processing}
+                    onClick={() => setStudioSheet('main')}
+                    aria-haspopup="dialog"
+                    aria-expanded={studioSheet === 'main'}
+                  >
+                    <span className="rs-tool-chip-top">
+                      <span>Cahaya</span>
+                      {hasCustomMain && <span className="rs-tool-dot" aria-hidden="true" />}
+                    </span>
+                    <span className="rs-tool-chip-sub rs-num">{mainToolSummary}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`rs-tool-chip${studioSheet === 'detail' ? ' is-open' : ''}`}
+                    disabled={processing}
+                    onClick={() => setStudioSheet('detail')}
+                    aria-haspopup="dialog"
+                    aria-expanded={studioSheet === 'detail'}
+                  >
+                    <span className="rs-tool-chip-top">
+                      <span>Bayangan</span>
+                      {hasCustomDetail && <span className="rs-tool-dot" aria-hidden="true" />}
+                    </span>
+                    <span className="rs-tool-chip-sub">{detailToolSummary}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`rs-tool-chip${studioSheet === 'notes' ? ' is-open' : ''}`}
+                    disabled={processing}
+                    onClick={() => setStudioSheet('notes')}
+                    aria-haspopup="dialog"
+                    aria-expanded={studioSheet === 'notes'}
+                  >
+                    <span className="rs-tool-chip-top">
+                      <span>Arahan</span>
+                      {hasNotes && <span className="rs-tool-dot" aria-hidden="true" />}
+                    </span>
+                    <span className="rs-tool-chip-sub">{hasNotes ? 'Terisi' : 'Opsional'}</span>
+                  </button>
+                </div>
+
+                <div className="rs-studio-action-bar">
+                  {quotaDepleted && siteConfig.supportUrl ? (
+                    <a
+                      href={siteConfig.supportUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rs-primary-btn rs-action-main"
+                    >
+                      <ExternalLink size={16} />
+                      <span>Kuota Habis · {siteConfig.supportLabel || 'Isi Ulang'}</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="rs-primary-btn rs-action-main"
+                      disabled={
+                        !source ||
+                        processing ||
+                        !configured ||
+                        quotaDepleted ||
+                        siteConfig.maintenanceMode
+                      }
+                      onClick={() => void handleProcess()}
+                    >
+                      {processing && <Loader2 size={16} className="rs-spin" />}
+                      <span>
+                        {processing
+                          ? 'Memproses Foto...'
+                          : siteConfig.maintenanceMode
+                            ? 'Sedang Pemeliharaan'
+                            : quotaDepleted
+                              ? 'Saldo Kuota Habis'
+                              : !source
+                                ? 'Pilih Foto Terlebih Dahulu'
+                                : result
+                                  ? 'Proses Ulang'
+                                  : 'Proses Relight'}
+                      </span>
+                    </button>
+                  )}
+
+                  {result && (
+                    <button
+                      type="button"
+                      className="rs-secondary-btn rs-action-download"
+                      disabled={exporting || processing}
+                      onClick={() => void handleDownloadResult()}
+                    >
+                      {exporting ? <Loader2 size={16} className="rs-spin" /> : <Download size={16} />}
+                      <span>{exporting ? 'Menyiapkan...' : 'Unduh'}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </section>
@@ -1984,6 +1940,256 @@ export function RelightStandaloneApp() {
           </button>
         ))}
       </nav>
+
+      {/* Studio Settings Popup / Bottom Sheet */}
+      {activeStudioSheet && (
+        <div
+          className="rs-studio-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pengaturan pencahayaan Studio"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeStudioSheet()
+          }}
+        >
+          <div className="rs-studio-sheet">
+            <div className="rs-sheet-grabber" aria-hidden="true" />
+
+            <div className="rs-studio-sheet-head">
+              <div className="rs-studio-sheet-tabs" role="tablist" aria-label="Kategori pengaturan cahaya">
+                {(
+                  [
+                    { id: 'preset', label: 'Gaya', dot: false },
+                    { id: 'main', label: 'Cahaya', dot: hasCustomMain },
+                    { id: 'detail', label: 'Bayangan', dot: hasCustomDetail },
+                    { id: 'notes', label: 'Arahan', dot: hasNotes },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeStudioSheet === tab.id}
+                    className={`rs-studio-sheet-tab${activeStudioSheet === tab.id ? ' is-active' : ''}`}
+                    onClick={() => setStudioSheet(tab.id)}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.dot && <span className="rs-tool-dot" aria-hidden="true" />}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="rs-icon-btn rs-sheet-close-btn"
+                aria-label="Tutup pengaturan"
+                onClick={closeStudioSheet}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="rs-studio-sheet-body">
+              {activeStudioSheet === 'preset' && (
+                <div className="rs-sheet-preset-grid">
+                  {presetList.map((preset) => {
+                    const isSelected = settings.preset === preset.id
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className={`rs-sheet-preset-btn${isSelected ? ' is-active' : ''}`}
+                        disabled={processing}
+                        onClick={() => setSettings((prev) => ({ ...prev, preset: preset.id }))}
+                      >
+                        <strong>{preset.label}</strong>
+                        <span>{preset.description}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              {activeStudioSheet === 'main' && (
+                <div className="rs-sheet-controls-stack">
+                  <div className="rs-control-group">
+                    <span className="rs-control-label">Intensitas Cahaya</span>
+                    <div className="rs-seg-grid is-two">
+                      {relightOptions.intensity.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`rs-seg-btn${settings.intensity === opt.id ? ' is-active' : ''}`}
+                          disabled={processing}
+                          onClick={() => setSettings((prev) => ({ ...prev, intensity: opt.id }))}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rs-control-group">
+                    <span className="rs-control-label">Suhu Warna</span>
+                    <div className="rs-seg-grid">
+                      {relightOptions.temperature.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`rs-seg-btn${settings.temperature === opt.id ? ' is-active' : ''}`}
+                          disabled={processing}
+                          onClick={() => setSettings((prev) => ({ ...prev, temperature: opt.id }))}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rs-control-group">
+                    <span className="rs-control-label">Resolusi Output</span>
+                    <div className="rs-seg-grid">
+                      {availableResolutions.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`rs-seg-btn rs-num${resolution === opt.id ? ' is-active' : ''}`}
+                          disabled={processing}
+                          onClick={() => {
+                            userTouchedResolutionRef.current = true
+                            setResolution(opt.id)
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeStudioSheet === 'detail' && (
+                <div className="rs-sheet-controls-stack">
+                  <div className="rs-control-group">
+                    <span className="rs-control-label">Arah Cahaya</span>
+                    <div className="rs-seg-grid is-five">
+                      {relightOptions.direction.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`rs-seg-btn${settings.direction === opt.id ? ' is-active' : ''}`}
+                          disabled={processing}
+                          onClick={() => setSettings((prev) => ({ ...prev, direction: opt.id }))}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rs-control-group">
+                    <span className="rs-control-label">Karakter Bayangan</span>
+                    <div className="rs-seg-grid">
+                      {relightOptions.shadows.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`rs-seg-btn${settings.shadows === opt.id ? ' is-active' : ''}`}
+                          disabled={processing}
+                          onClick={() => setSettings((prev) => ({ ...prev, shadows: opt.id }))}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rs-control-group">
+                    <span className="rs-control-label">Pola Bayangan</span>
+                    <div className="rs-seg-grid is-four">
+                      {relightOptions.pattern.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`rs-seg-btn${settings.pattern === opt.id ? ' is-active' : ''}`}
+                          disabled={processing}
+                          onClick={() => setSettings((prev) => ({ ...prev, pattern: opt.id }))}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeStudioSheet === 'notes' && (
+                <div className="rs-sheet-controls-stack">
+                  <div className="rs-control-group">
+                    <div className="rs-notes-head">
+                      <label htmlFor="rs-instructions" className="rs-control-label">
+                        Arahan Tambahan (Opsional)
+                      </label>
+                      {hasNotes && (
+                        <button
+                          type="button"
+                          className="rs-text-link rs-notes-clear"
+                          onClick={() => setInstructions('')}
+                        >
+                          Kosongkan
+                        </button>
+                      )}
+                    </div>
+                    <textarea
+                      id="rs-instructions"
+                      className="rs-textarea"
+                      maxLength={4000}
+                      value={instructions}
+                      onChange={(e) => setInstructions(e.target.value)}
+                      placeholder="Contoh: fokuskan sorotan lembut pada wajah dan biarkan latar belakang tetap redup."
+                      disabled={processing}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="rs-studio-sheet-foot">
+              <div>
+                {isModifiedFromDefault && (
+                  <button
+                    type="button"
+                    className="rs-text-link"
+                    disabled={processing}
+                    onClick={handleResetLightingSettings}
+                  >
+                    Reset Default
+                  </button>
+                )}
+              </div>
+
+              <div className="rs-studio-sheet-foot-actions">
+                <button
+                  type="button"
+                  className={canProcessNow ? 'rs-secondary-btn' : 'rs-primary-btn'}
+                  onClick={closeStudioSheet}
+                >
+                  <span>Selesai</span>
+                </button>
+                {canProcessNow && (
+                  <button
+                    type="button"
+                    className="rs-primary-btn"
+                    onClick={() => void handleProcess()}
+                  >
+                    <span>{result ? 'Proses Ulang' : 'Proses Relight'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* iOS Save Sheet */}
       {iosSheet && (
