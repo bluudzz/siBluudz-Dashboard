@@ -11,6 +11,7 @@ interface BeforeAfterSliderProps {
   blendOpacity?: number
   interactiveCard?: boolean
   objectFit?: 'cover' | 'contain'
+  lazy?: boolean
   className?: string
   ariaLabel?: string
 }
@@ -46,10 +47,12 @@ export function BeforeAfterSlider({
   blendOpacity = 1,
   interactiveCard = false,
   objectFit = 'cover',
+  lazy = false,
   className = '',
   ariaLabel = 'Bandingkan foto sebelum dan sesudah relight',
 }: BeforeAfterSliderProps) {
   const [internalPos, setInternalPos] = React.useState(position ?? 52)
+  const [inView, setInView] = React.useState(!lazy)
   const pairKey = `${beforeSrc}||${afterSrc}`
   const [readyKey, setReadyKey] = React.useState('')
   const isReady = readyKey === pairKey
@@ -57,6 +60,27 @@ export function BeforeAfterSlider({
   const draggingPointerId = React.useRef<number | null>(null)
 
   React.useEffect(() => {
+    if (!lazy || inView) return
+    const el = containerRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '250px' }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [lazy, inView])
+
+  React.useEffect(() => {
+    if (!inView) return
     let cancelled = false
     void Promise.all([preloadAndDecode(beforeSrc), preloadAndDecode(afterSrc)]).then(() => {
       if (!cancelled) {
@@ -66,7 +90,7 @@ export function BeforeAfterSlider({
     return () => {
       cancelled = true
     }
-  }, [beforeSrc, afterSrc, pairKey])
+  }, [beforeSrc, afterSrc, pairKey, inView])
 
   const currentPos = position !== undefined ? position : internalPos
 
@@ -159,24 +183,28 @@ export function BeforeAfterSlider({
       onKeyDown={handleKeyDown}
     >
       {!isReady && <div className="rs-compare-skeleton" aria-hidden="true" />}
-      <img
-        src={beforeSrc}
-        alt={beforeLabel}
-        className="rs-compare-img"
-        decoding="sync"
-        draggable={false}
-      />
-      <img
-        src={afterSrc}
-        alt={afterLabel}
-        className="rs-compare-img rs-compare-after"
-        decoding="sync"
-        draggable={false}
-        style={{
-          opacity: isReady ? blendOpacity : 0,
-          clipPath: `inset(0 0 0 ${currentPos}%)`,
-        }}
-      />
+      {inView && (
+        <>
+          <img
+            src={beforeSrc}
+            alt={beforeLabel}
+            className="rs-compare-img"
+            decoding="sync"
+            draggable={false}
+          />
+          <img
+            src={afterSrc}
+            alt={afterLabel}
+            className="rs-compare-img rs-compare-after"
+            decoding="sync"
+            draggable={false}
+            style={{
+              opacity: isReady ? blendOpacity : 0,
+              clipPath: `inset(0 0 0 ${currentPos}%)`,
+            }}
+          />
+        </>
+      )}
 
       <span className="rs-compare-tag is-before">{beforeLabel}</span>
       <span className="rs-compare-tag is-after">{afterLabel}</span>

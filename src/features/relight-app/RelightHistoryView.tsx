@@ -26,6 +26,9 @@ export interface RelightHistoryItem {
   height: number | null
   beforeUrl: string
   afterUrl: string
+  beforeFallbackUrl?: string
+  afterFallbackUrl?: string
+  storageProvider?: 'local' | 'r2'
   afterFormat: 'png' | 'jpeg' | 'webp'
   createdAt: string
   expiresAt: string
@@ -164,6 +167,7 @@ export function RelightHistoryView({
                       beforeLabel="Asli"
                       afterLabel={item.presetLabel}
                       interactiveCard
+                      lazy
                       ariaLabel={`Perbandingan Before After ${item.presetLabel}`}
                     />
                   ) : (

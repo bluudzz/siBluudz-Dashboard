@@ -140,6 +140,26 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   })
 }
 
+async function fetchHistoryAsset(primaryUrl: string, fallbackUrl?: string): Promise<Response> {
+  const isSameOrigin = (url: string) =>
+    url.startsWith('/') || (typeof window !== 'undefined' && url.startsWith(window.location.origin))
+
+  try {
+    const res = await fetch(
+      primaryUrl,
+      isSameOrigin(primaryUrl) ? { credentials: 'same-origin' } : { mode: 'cors' }
+    )
+    if (res.ok || !fallbackUrl || fallbackUrl === primaryUrl) {
+      return res
+    }
+  } catch {
+    if (!fallbackUrl || fallbackUrl === primaryUrl) {
+      throw new Error('Gagal mengunduh gambar riwayat.')
+    }
+  }
+  return fetch(fallbackUrl, { credentials: 'same-origin' })
+}
+
 function getRenderedImageSize(
   viewportWidth: number,
   viewportHeight: number,
@@ -597,8 +617,10 @@ export function RelightStandaloneApp() {
       setHistoryError('')
       setEditorError('')
       try {
-        const afterPromise = fetch(item.afterUrl, { credentials: 'same-origin' })
-        const beforePromise = item.beforeUrl ? fetch(item.beforeUrl, { credentials: 'same-origin' }) : Promise.resolve(null)
+        const afterPromise = fetchHistoryAsset(item.afterUrl, item.afterFallbackUrl)
+        const beforePromise = item.beforeUrl
+          ? fetchHistoryAsset(item.beforeUrl, item.beforeFallbackUrl)
+          : Promise.resolve(null)
         const [afterRes, beforeRes] = await Promise.all([afterPromise, beforePromise])
         if (!afterRes.ok) {
           throw new Error('Foto hasil tidak lagi tersedia atau sudah melewati masa simpan 14 hari.')
@@ -659,7 +681,7 @@ export function RelightStandaloneApp() {
       setDownloadingHistoryId(item.id)
       setHistoryError('')
       try {
-        const res = await fetch(item.afterUrl, { credentials: 'same-origin' })
+        const res = await fetchHistoryAsset(item.afterUrl, item.afterFallbackUrl)
         if (!res.ok) {
           throw new Error('Foto tidak lagi tersedia atau sudah melewati masa simpan 14 hari.')
         }

@@ -4,10 +4,12 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import type { RelightSiteConfig } from '@/features/relight-app/RelightAccountView'
 import { curateImageModels } from '../../../shared/model-catalog.js'
-import type { RelightOverviewConfig } from './types'
+import { RelightR2StorageCard } from './RelightR2StorageCard'
+import type { RelightOverviewConfig, RelightOverviewStats } from './types'
 
 interface RelightSiteTabProps {
   config: RelightOverviewConfig | null
+  stats?: RelightOverviewStats
   defaultLimitDraft: string
   setDefaultLimitDraft: React.Dispatch<React.SetStateAction<string>>
   imageModelDraft: string
@@ -20,6 +22,7 @@ interface RelightSiteTabProps {
 
 export function RelightSiteTab({
   config,
+  stats,
   defaultLimitDraft,
   setDefaultLimitDraft,
   imageModelDraft,
@@ -68,6 +71,7 @@ export function RelightSiteTab({
   }
 
   return (
+    <div className="space-y-6">
     <section className="rounded-lg border border-border/80 bg-card/60 overflow-hidden">
       <div className="px-5 py-4 border-b border-border/70">
         <h2 className="text-sm font-semibold text-foreground">Pengaturan Web &amp; Kebijakan relight.sibluudz.my.id</h2>
@@ -282,5 +286,15 @@ export function RelightSiteTab({
         </div>
       </form>
     </section>
+
+    <RelightR2StorageCard
+      r2Storage={config?.r2Storage}
+      relightUrl={config?.relightUrl || 'https://relight.sibluudz.my.id'}
+      localHistoryCount={stats?.localHistoryCount ?? 0}
+      r2HistoryCount={stats?.r2HistoryCount ?? 0}
+      onSaved={onSaved}
+      onNotify={onNotify}
+    />
+    </div>
   )
 }

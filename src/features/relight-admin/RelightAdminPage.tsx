@@ -296,7 +296,9 @@ export function RelightAdminPage({ onOpenAiConfig }: RelightAdminPageProps = {})
               {stats.totalActiveHistory} foto
             </p>
             <p className="text-[11px] text-muted-foreground">
-              Auto-hapus setelah {stats.retentionDays} hari
+              {config?.r2Storage?.active
+                ? `Cloudflare R2 (${stats.r2HistoryCount ?? 0} R2 · ${stats.localHistoryCount ?? 0} lokal)`
+                : `Auto-hapus setelah ${stats.retentionDays} hari`}
             </p>
           </div>
 
@@ -364,6 +366,7 @@ export function RelightAdminPage({ onOpenAiConfig }: RelightAdminPageProps = {})
       {activeTab === 'site' && (
         <RelightSiteTab
           config={config}
+          stats={stats}
           defaultLimitDraft={defaultLimitDraft}
           setDefaultLimitDraft={setDefaultLimitDraft}
           imageModelDraft={imageModelDraft}

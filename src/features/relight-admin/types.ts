@@ -29,6 +29,20 @@ export interface RelightSampleItem {
   updatedAt: string
 }
 
+export interface RelightR2Config {
+  enabled: boolean
+  configured: boolean
+  active: boolean
+  accountId: string
+  bucketName: string
+  accessKeyId: string
+  hasSecretAccessKey: boolean
+  secretAccessKeyMask: string
+  publicBaseUrl: string
+  prefix: string
+  deliveryMode: 'public' | 'presigned'
+}
+
 export interface RelightOverviewConfig {
   defaultDailyLimit: number
   imageModel: string
@@ -38,11 +52,14 @@ export interface RelightOverviewConfig {
   baseUrl: string
   relightUrl: string
   siteConfig?: RelightSiteConfig
+  r2Storage?: RelightR2Config
 }
 
 export interface RelightOverviewStats {
   totalUsageAllTime: number
   totalActiveHistory: number
+  localHistoryCount?: number
+  r2HistoryCount?: number
   retentionDays: number
 }
 

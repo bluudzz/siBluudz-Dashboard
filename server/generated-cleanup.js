@@ -2,6 +2,7 @@ import { readdir, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { dataDirectory, db } from './db.js'
 import { mediaDirectory } from './workflow-media.js'
+import { deleteR2Object, getRelightR2Config, isRelightR2Configured } from './relight-r2.js'
 
 export const relightHistoryDirectory = path.join(dataDirectory, 'relight-history')
 export const GENERATED_RETENTION_DAYS = 14
@@ -72,21 +73,37 @@ export async function cleanupExpiredGeneratedFiles({
   }
 
   const expiredRelight = dbInstance
-    .prepare('select id, before_filename, after_filename from relight_history where created_at < ?')
+    .prepare('select id, before_filename, after_filename, storage_provider from relight_history where created_at < ?')
     .all(cutoffIso)
 
+  const r2Config = getRelightR2Config()
+  const r2Ready = isRelightR2Configured(r2Config)
   const deleteRelightStmt = dbInstance.prepare('delete from relight_history where id = ?')
   let deletedRelightHistoryFiles = 0
   let deletedRelightHistoryRows = 0
 
   for (const row of expiredRelight) {
-    for (const filename of [row.before_filename, row.after_filename]) {
-      if (filename && path.basename(filename) === filename) {
-        try {
-          await unlink(path.join(relightHistoryDir, filename))
-          deletedRelightHistoryFiles += 1
-        } catch (err) {
-          if (err?.code !== 'ENOENT') throw err
+    if (row.storage_provider === 'r2') {
+      if (r2Ready) {
+        for (const key of [row.before_filename, row.after_filename]) {
+          if (!key) continue
+          try {
+            await deleteR2Object(r2Config, key)
+            deletedRelightHistoryFiles += 1
+          } catch (err) {
+            console.warn(`Gagal menghapus arsip R2 (${key}):`, err?.message || err)
+          }
+        }
+      }
+    } else {
+      for (const filename of [row.before_filename, row.after_filename]) {
+        if (filename && path.basename(filename) === filename) {
+          try {
+            await unlink(path.join(relightHistoryDir, filename))
+            deletedRelightHistoryFiles += 1
+          } catch (err) {
+            if (err?.code !== 'ENOENT') throw err
+          }
         }
       }
     }
@@ -98,7 +115,7 @@ export async function cleanupExpiredGeneratedFiles({
     const relightEntries = await readdir(relightHistoryDir, { withFileTypes: true })
     const activeRelightFiles = new Set()
     for (const row of dbInstance
-      .prepare('select before_filename, after_filename from relight_history')
+      .prepare("select before_filename, after_filename from relight_history where storage_provider != 'r2'")
       .all()) {
       if (row.before_filename) activeRelightFiles.add(row.before_filename)
       if (row.after_filename) activeRelightFiles.add(row.after_filename)

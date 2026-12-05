@@ -36,6 +36,20 @@ import {
   stripImageMetadataDataUrl,
 } from '../image-metadata.js'
 import {
+  buildR2ObjectKey,
+  buildR2ReadUrl,
+  deleteR2Object,
+  getPublicRelightR2Config,
+  getR2Object,
+  getRelightR2Config,
+  isRelightR2Active,
+  isRelightR2Configured,
+  mergeRelightR2Draft,
+  putR2Object,
+  testRelightR2Connection,
+  updateRelightR2Config,
+} from '../relight-r2.js'
+import {
   callNineRouterImageEdit,
   fetchNineRouterImageModels,
   getCachedImageModels,
@@ -390,7 +404,34 @@ async function decodeImageBuffer(imageStr) {
   }
 }
 
-function formatRelightHistoryRow(row, nowMs = Date.now()) {
+async function deleteRelightHistoryFiles(row, historyDir) {
+  if (!row) return
+  if (row.storage_provider === 'r2') {
+    const r2Cfg = getRelightR2Config()
+    if (isRelightR2Configured(r2Cfg)) {
+      await Promise.all(
+        [row.before_filename, row.after_filename]
+          .filter(Boolean)
+          .map((key) =>
+            deleteR2Object(r2Cfg, key).catch((err) => {
+              console.warn(`Gagal menghapus file R2 (${key}):`, err?.message || err)
+            })
+          )
+      )
+    }
+    return
+  }
+
+  for (const filename of [row.before_filename, row.after_filename]) {
+    if (filename && path.basename(filename) === filename) {
+      await unlink(path.join(historyDir, filename)).catch((err) => {
+        if (err?.code !== 'ENOENT') throw err
+      })
+    }
+  }
+}
+
+function formatRelightHistoryRow(row, nowMs = Date.now(), r2Cfg = getRelightR2Config()) {
   const createdMs = parseSqliteUtcMs(row.created_at)
   const retentionMs = GENERATED_RETENTION_DAYS * DAY_MS
   const expiresMs = createdMs + retentionMs
@@ -406,6 +447,21 @@ function formatRelightHistoryRow(row, nowMs = Date.now()) {
   }
   const preset = row.preset || 'strobist'
   const versionParam = row.created_at ? `?v=${encodeURIComponent(row.created_at)}` : ''
+  const beforeFallbackUrl = row.before_filename ? `/api/relight/history/${row.id}/image/before${versionParam}` : ''
+  const afterFallbackUrl = row.after_filename ? `/api/relight/history/${row.id}/image/after${versionParam}` : ''
+
+  const useR2 = row.storage_provider === 'r2' && isRelightR2Configured(r2Cfg)
+  const beforeUrl = useR2
+    ? row.before_filename
+      ? buildR2ReadUrl(r2Cfg, row.before_filename)
+      : ''
+    : beforeFallbackUrl
+  const afterUrl = useR2
+    ? row.after_filename
+      ? buildR2ReadUrl(r2Cfg, row.after_filename)
+      : ''
+    : afterFallbackUrl
+
   return {
     id: row.id,
     preset,
@@ -417,8 +473,11 @@ function formatRelightHistoryRow(row, nowMs = Date.now()) {
     sourceName: row.source_name || '',
     width: Number.isInteger(row.width) ? row.width : null,
     height: Number.isInteger(row.height) ? row.height : null,
-    beforeUrl: row.before_filename ? `/api/relight/history/${row.id}/image/before${versionParam}` : '',
-    afterUrl: row.after_filename ? `/api/relight/history/${row.id}/image/after${versionParam}` : '',
+    beforeUrl,
+    afterUrl,
+    beforeFallbackUrl,
+    afterFallbackUrl,
+    storageProvider: useR2 ? 'r2' : 'local',
     afterFormat: mimeToFormat(row.after_mime),
     createdAt: new Date(createdMs).toISOString(),
     expiresAt: new Date(expiresMs).toISOString(),
@@ -445,16 +504,39 @@ async function saveRelightHistoryEntry({
   const beforeFilename = `${id}-before.${mimeToExtension(cleanBeforeMime)}`
   const afterFilename = `${id}-after.${mimeToExtension(afterDecoded.mimeType)}`
 
-  await mkdir(historyDir, { recursive: true })
-  await writeFile(path.join(historyDir, beforeFilename), sourceBuffer)
-  await writeFile(path.join(historyDir, afterFilename), afterDecoded.buffer)
+  const r2Cfg = getRelightR2Config()
+  let storageProvider = 'local'
+  let storedBefore = beforeFilename
+  let storedAfter = afterFilename
+
+  if (isRelightR2Active(r2Cfg)) {
+    const beforeKey = buildR2ObjectKey(r2Cfg.prefix, userId, beforeFilename)
+    const afterKey = buildR2ObjectKey(r2Cfg.prefix, userId, afterFilename)
+    try {
+      await Promise.all([
+        putR2Object(r2Cfg, beforeKey, sourceBuffer, cleanBeforeMime),
+        putR2Object(r2Cfg, afterKey, afterDecoded.buffer, afterDecoded.mimeType),
+      ])
+      storageProvider = 'r2'
+      storedBefore = beforeKey
+      storedAfter = afterKey
+    } catch (r2Err) {
+      console.warn('Upload riwayat ke Cloudflare R2 gagal, beralih ke penyimpanan lokal:', r2Err?.message || r2Err)
+    }
+  }
+
+  if (storageProvider === 'local') {
+    await mkdir(historyDir, { recursive: true })
+    await writeFile(path.join(historyDir, beforeFilename), sourceBuffer)
+    await writeFile(path.join(historyDir, afterFilename), afterDecoded.buffer)
+  }
 
   const preset = String(settings?.preset || 'strobist')
   db.prepare(
     `insert into relight_history (
        id, user_id, preset, settings_json, instructions, resolution, model, source_name,
-       before_filename, before_mime, after_filename, after_mime, width, height
-     ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       before_filename, before_mime, after_filename, after_mime, width, height, storage_provider
+     ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     userId,
@@ -464,16 +546,17 @@ async function saveRelightHistoryEntry({
     resolution || '',
     model || '',
     String(sourceName || '').slice(0, 140),
-    beforeFilename,
+    storedBefore,
     cleanBeforeMime,
-    afterFilename,
+    storedAfter,
     afterDecoded.mimeType,
     afterDecoded.width,
-    afterDecoded.height
+    afterDecoded.height,
+    storageProvider
   )
 
   const savedRow = db.prepare('select * from relight_history where id = ?').get(id)
-  return savedRow ? formatRelightHistoryRow(savedRow) : null
+  return savedRow ? formatRelightHistoryRow(savedRow, Date.now(), r2Cfg) : null
 }
 
 function getHeroSampleSummary(samplesDir) {
@@ -870,6 +953,7 @@ export function createRelightPublicRouter(deps = {}) {
   router.get('/history', requireRelightUser, (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
     const nowMs = Date.now()
+    const r2Cfg = getRelightR2Config()
     const cutoffIso = formatSqliteUtc(nowMs - GENERATED_RETENTION_DAYS * DAY_MS)
     const rows = db
       .prepare(
@@ -883,7 +967,7 @@ export function createRelightPublicRouter(deps = {}) {
 
     res.json({
       retentionDays: GENERATED_RETENTION_DAYS,
-      items: rows.map((row) => formatRelightHistoryRow(row, nowMs)),
+      items: rows.map((row) => formatRelightHistoryRow(row, nowMs, r2Cfg)),
     })
   })
 
@@ -900,7 +984,28 @@ export function createRelightPublicRouter(deps = {}) {
 
     const filename = side === 'before' ? row.before_filename : row.after_filename
     const mimeType = side === 'before' ? row.before_mime : row.after_mime
-    if (!filename || path.basename(filename) !== filename) {
+    if (!filename) {
+      return res.status(404).end()
+    }
+
+    if (row.storage_provider === 'r2') {
+      const r2Cfg = getRelightR2Config()
+      if (!isRelightR2Configured(r2Cfg)) {
+        return res.status(404).end()
+      }
+      try {
+        const obj = await getR2Object(r2Cfg, filename)
+        res.setHeader('Content-Type', mimeType || obj.contentType || 'image/png')
+        res.setHeader('Cache-Control', 'private, max-age=86400')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        res.end(obj.buffer)
+      } catch {
+        res.status(404).end()
+      }
+      return
+    }
+
+    if (path.basename(filename) !== filename) {
       return res.status(404).end()
     }
 
@@ -930,21 +1035,14 @@ export function createRelightPublicRouter(deps = {}) {
         return res.status(404).json({ error: 'Riwayat tidak ditemukan.' })
       }
       const row = db
-        .prepare('select before_filename, after_filename from relight_history where id = ? and user_id = ?')
+        .prepare('select before_filename, after_filename, storage_provider from relight_history where id = ? and user_id = ?')
         .get(id, req.relightUser.id)
       if (!row) {
         return res.status(404).json({ error: 'Riwayat tidak ditemukan.' })
       }
 
       db.prepare('delete from relight_history where id = ? and user_id = ?').run(id, req.relightUser.id)
-
-      for (const filename of [row.before_filename, row.after_filename]) {
-        if (filename && path.basename(filename) === filename) {
-          await unlink(path.join(historyDir, filename)).catch((err) => {
-            if (err?.code !== 'ENOENT') throw err
-          })
-        }
-      }
+      await deleteRelightHistoryFiles(row, historyDir)
 
       res.status(204).end()
     } catch (error) {
@@ -1002,12 +1100,23 @@ export function createRelightAdminRouter(deps = {}) {
 
     const totalUsageAllTime = users.reduce((sum, u) => sum + (u.usageTotal || 0), 0)
     const totalActiveHistory = users.reduce((sum, u) => sum + (u.historyCount || 0), 0)
+    const storageCounts = db
+      .prepare(
+        `select
+           coalesce(sum(case when storage_provider = 'r2' then 1 else 0 end), 0) as r2_count,
+           coalesce(sum(case when storage_provider != 'r2' then 1 else 0 end), 0) as local_count
+         from relight_history
+         where created_at >= @cutoffIso`
+      )
+      .get({ cutoffIso })
     const { apiKey, baseUrl } = getNineRouterConfig()
     res.json({
       users,
       stats: {
         totalUsageAllTime,
         totalActiveHistory,
+        localHistoryCount: Number(storageCounts?.local_count || 0),
+        r2HistoryCount: Number(storageCounts?.r2_count || 0),
         retentionDays: GENERATED_RETENTION_DAYS,
       },
       config: {
@@ -1019,6 +1128,7 @@ export function createRelightAdminRouter(deps = {}) {
         baseUrl,
         relightUrl: getRelightOrigin(deps.relightOrigin),
         siteConfig: getRelightSiteConfig(),
+        r2Storage: getPublicRelightR2Config(),
       },
       samples: buildSampleSummaryMap(samplesDir),
     })
@@ -1229,16 +1339,10 @@ export function createRelightAdminRouter(deps = {}) {
         return res.status(404).json({ error: 'User Relight tidak ditemukan.' })
       }
       const rows = db
-        .prepare('select before_filename, after_filename from relight_history where user_id = ?')
+        .prepare('select before_filename, after_filename, storage_provider from relight_history where user_id = ?')
         .all(targetId)
       for (const row of rows) {
-        for (const filename of [row.before_filename, row.after_filename]) {
-          if (filename && path.basename(filename) === filename) {
-            await unlink(path.join(historyDir, filename)).catch((err) => {
-              if (err?.code !== 'ENOENT') throw err
-            })
-          }
-        }
+        await deleteRelightHistoryFiles(row, historyDir)
       }
       const deletedCount = db.prepare('delete from relight_history where user_id = ?').run(targetId).changes
       res.json({ success: true, deletedCount })
@@ -1265,14 +1369,10 @@ export function createRelightAdminRouter(deps = {}) {
         return res.status(404).json({ error: 'User Relight tidak ditemukan.' })
       }
       const histRows = db
-        .prepare('select before_filename, after_filename from relight_history where user_id = ?')
+        .prepare('select before_filename, after_filename, storage_provider from relight_history where user_id = ?')
         .all(targetId)
       for (const row of histRows) {
-        for (const filename of [row.before_filename, row.after_filename]) {
-          if (filename && path.basename(filename) === filename) {
-            await unlink(path.join(historyDir, filename)).catch(() => {})
-          }
-        }
+        await deleteRelightHistoryFiles(row, historyDir).catch(() => {})
       }
       db.prepare('delete from relight_users where id = ?').run(targetId)
       res.status(204).end()
@@ -1446,6 +1546,120 @@ export function createRelightAdminRouter(deps = {}) {
     }
     db.prepare('delete from relight_preset_samples where preset_id = ?').run(presetId)
     res.status(204).end()
+  })
+
+  router.post('/r2/config', requireSameOrigin, requireAdmin, (req, res) => {
+    try {
+      const r2Storage = updateRelightR2Config(req.body || {})
+      res.json({ success: true, r2Storage })
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Konfigurasi Cloudflare R2 tidak valid.' })
+    }
+  })
+
+  router.post('/r2/test', requireSameOrigin, requireAdmin, async (req, res) => {
+    try {
+      const merged = mergeRelightR2Draft(req.body || {})
+      const result = await testRelightR2Connection(merged)
+      res.json(result)
+    } catch (err) {
+      const status = Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 400
+      res.status(status).json({ error: err.message || 'Uji koneksi Cloudflare R2 gagal.' })
+    }
+  })
+
+  router.post('/r2/migrate', requireSameOrigin, requireAdmin, async (_req, res, next) => {
+    try {
+      const r2Cfg = getRelightR2Config()
+      if (!isRelightR2Active(r2Cfg)) {
+        return res.status(400).json({ error: 'Aktifkan dan lengkapi konfigurasi Cloudflare R2 terlebih dahulu.' })
+      }
+      const cutoffIso = formatSqliteUtc(Date.now() - GENERATED_RETENTION_DAYS * DAY_MS)
+      const localRows = db
+        .prepare(
+          `select *
+           from relight_history
+           where created_at >= ? and storage_provider != 'r2'
+           order by created_at desc`
+        )
+        .all(cutoffIso)
+
+      let migrated = 0
+      let failed = 0
+      const updateStmt = db.prepare(
+        `update relight_history
+         set storage_provider = 'r2',
+             before_filename = ?,
+             after_filename = ?,
+             after_mime = ?
+         where id = ?`
+      )
+
+      for (const row of localRows) {
+        try {
+          let beforeKey = ''
+          let afterKey = ''
+          let afterMime = row.after_mime || 'image/png'
+
+          const localBefore = row.before_filename
+          if (localBefore && path.basename(localBefore) === localBefore) {
+            const beforeBuf = await readFile(path.join(historyDir, localBefore))
+            beforeKey = buildR2ObjectKey(r2Cfg.prefix, row.user_id, localBefore)
+            await putR2Object(r2Cfg, beforeKey, beforeBuf, row.before_mime || 'image/jpeg')
+          }
+
+          const localAfter = row.after_filename
+          if (localAfter && path.basename(localAfter) === localAfter) {
+            let afterBuf = await readFile(path.join(historyDir, localAfter))
+            if (hasUnwantedImageMetadata(afterBuf)) {
+              const cleaned = await stripImageMetadataBuffer(afterBuf)
+              afterBuf = cleaned.buffer
+              afterMime = cleaned.mimeType
+            }
+            const cleanAfterFilename = `${row.id}-after.${mimeToExtension(afterMime)}`
+            afterKey = buildR2ObjectKey(r2Cfg.prefix, row.user_id, cleanAfterFilename)
+            await putR2Object(r2Cfg, afterKey, afterBuf, afterMime)
+          }
+
+          if (!afterKey && !beforeKey) {
+            failed += 1
+            continue
+          }
+
+          updateStmt.run(beforeKey, afterKey, afterMime, row.id)
+
+          for (const filename of [localBefore, localAfter]) {
+            if (filename && path.basename(filename) === filename) {
+              await unlink(path.join(historyDir, filename)).catch((err) => {
+                if (err?.code !== 'ENOENT') throw err
+              })
+            }
+          }
+          migrated += 1
+        } catch (migErr) {
+          console.warn(`Migrasi R2 gagal untuk riwayat ${row.id}:`, migErr?.message || migErr)
+          failed += 1
+        }
+      }
+
+      const remainingRow = db
+        .prepare(
+          `select count(*) as cnt
+           from relight_history
+           where created_at >= ? and storage_provider != 'r2'`
+        )
+        .get(cutoffIso)
+
+      res.json({
+        success: true,
+        total: localRows.length,
+        migrated,
+        failed,
+        remainingLocal: Number(remainingRow?.cnt || 0),
+      })
+    } catch (error) {
+      next(error)
+    }
   })
 
   return router

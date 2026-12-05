@@ -311,6 +311,16 @@ try {
   console.warn('ai_usage_logs migration check:', migErr)
 }
 
+// Dynamic column migrations for relight_history
+try {
+  const rhCols = db.prepare('pragma table_info(relight_history)').all().map((c) => c.name)
+  if (!rhCols.includes('storage_provider')) {
+    db.exec(`alter table relight_history add column storage_provider text not null default 'local'`)
+  }
+} catch (migErr) {
+  console.warn('relight_history migration check:', migErr)
+}
+
 export function getSetting(key, defaultValue = '') {
   try {
     const row = db.prepare('select value from app_settings where key = ?').get(key)
