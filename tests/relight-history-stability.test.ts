@@ -106,6 +106,36 @@ test('stabilizeHistoryItems preserves exact array and item references when only 
   assert.strictEqual(merged[0], prev[0])
 })
 
+test('stabilizeHistoryItems always places newest createdAt at index 0', () => {
+  const older = {
+    id: 'older',
+    beforeUrl: '/a-before.jpg',
+    afterUrl: '/a-after.png',
+    daysRemaining: 13,
+    createdAt: '2026-12-05T10:00:00.000Z',
+  }
+  const newest = {
+    id: 'newest',
+    beforeUrl: '/b-before.jpg',
+    afterUrl: '/b-after.png',
+    daysRemaining: 14,
+    createdAt: '2026-12-05T12:30:00.000Z',
+  }
+  const middle = {
+    id: 'middle',
+    beforeUrl: '/c-before.jpg',
+    afterUrl: '/c-after.png',
+    daysRemaining: 14,
+    createdAt: '2026-12-05T11:15:00.000Z',
+  }
+
+  const ordered = stabilizeHistoryItems([], [older, middle, newest])
+  assert.deepEqual(
+    ordered.map((item) => item.id),
+    ['newest', 'middle', 'older']
+  )
+})
+
 test('stripUrlSignatureForIdentity strips AWS SigV4 params while keeping non-signature params', () => {
   const signedA =
     'https://s3.us-east-005.backblazeb2.com/sibluudz-relight/relight-history/u1/a.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Date=20261205T110000Z&X-Amz-Signature=111'

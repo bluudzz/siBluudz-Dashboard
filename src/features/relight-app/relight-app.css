@@ -2142,31 +2142,6 @@ body:has(.rs-shell[data-stage='editor']) {
   font-size: 12.5px;
 }
 
-.rs-history-delete-btn {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 8px 10px;
-  border-radius: var(--rs-radius-control);
-  border: 1px solid var(--rs-border);
-  background: var(--rs-surface);
-  color: var(--rs-muted);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  cursor: pointer;
-}
-
-.rs-history-delete-btn:hover:not(:disabled),
-.rs-history-delete-btn.is-confirm {
-  border-color: var(--rs-negative);
-  background: var(--rs-negative-bg);
-  color: var(--rs-negative-ink);
-}
-
 /* =========================================================
    Stage 4: Account & Self-Service Settings
    ========================================================= */

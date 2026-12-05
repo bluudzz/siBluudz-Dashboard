@@ -258,7 +258,6 @@ export function RelightStandaloneApp() {
   const [historyLoading, setHistoryLoading] = React.useState(false)
   const [historyError, setHistoryError] = React.useState('')
   const [historyRetentionDays, setHistoryRetentionDays] = React.useState(14)
-  const [deletingHistoryId, setDeletingHistoryId] = React.useState<string | null>(null)
   const [openingHistoryId, setOpeningHistoryId] = React.useState<string | null>(null)
   const [downloadingHistoryId, setDownloadingHistoryId] = React.useState<string | null>(null)
 
@@ -542,7 +541,7 @@ export function RelightStandaloneApp() {
     prevStageRef.current = stage
     const timer = window.setTimeout(() => {
       void syncUserSession(false)
-      if (stage === 'history' && Date.now() - lastHistoryLoadAtRef.current > 45_000) {
+      if (stage === 'history' && Date.now() - lastHistoryLoadAtRef.current > 1_500) {
         void loadHistory(true)
       }
     }, 0)
@@ -768,30 +767,6 @@ export function RelightStandaloneApp() {
     [downloadingHistoryId, openIosSaveSheet, sharePreparedFile]
   )
 
-  const handleDeleteHistoryItem = React.useCallback(
-    async (id: string) => {
-      if (deletingHistoryId) return
-      setDeletingHistoryId(id)
-      setHistoryError('')
-      try {
-        const res = await fetch(`/api/relight/history/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          credentials: 'same-origin',
-        })
-        if (!res.ok && res.status !== 204) {
-          const data = await res.json().catch(() => ({}))
-          throw new Error(data?.error || 'Gagal menghapus riwayat.')
-        }
-        setHistoryItems((prev) => prev.filter((item) => item.id !== id))
-      } catch (err) {
-        setHistoryError(err instanceof Error ? err.message : 'Gagal menghapus riwayat.')
-      } finally {
-        setDeletingHistoryId(null)
-      }
-    },
-    [deletingHistoryId]
-  )
-
   const handleChoosePreset = (presetId: string) => {
     setSettings((prev) => ({ ...prev, preset: presetId }))
     setEditorError('')
@@ -867,6 +842,7 @@ export function RelightStandaloneApp() {
       })
       if (data.historyItem) {
         const savedItem = data.historyItem as RelightHistoryItem
+        lastHistoryLoadAtRef.current = 0
         setHistoryItems((prev) => [savedItem, ...prev.filter((entry) => entry.id !== savedItem.id)])
       }
       setStrength(100)
@@ -1874,14 +1850,12 @@ export function RelightStandaloneApp() {
               loading={historyLoading}
               error={historyError}
               retentionDays={historyRetentionDays}
-              deletingId={deletingHistoryId}
               openingId={openingHistoryId}
               downloadingId={downloadingHistoryId}
               onRefresh={() => void loadHistory()}
               onBackToStudio={() => setStage('picker')}
               onOpenInEditor={(item) => void handleOpenHistoryInEditor(item)}
               onDownload={(item) => void handleDownloadHistoryItem(item)}
-              onDelete={(id) => void handleDeleteHistoryItem(id)}
             />
           )}
 

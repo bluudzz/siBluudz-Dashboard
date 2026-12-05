@@ -981,7 +981,7 @@ export function createRelightPublicRouter(deps = {}) {
         `select *
          from relight_history
          where user_id = ? and created_at >= ?
-         order by created_at desc, rowid desc
+         order by datetime(created_at) desc, rowid desc
          limit 60`
       )
       .all(req.relightUser.id, cutoffIso)

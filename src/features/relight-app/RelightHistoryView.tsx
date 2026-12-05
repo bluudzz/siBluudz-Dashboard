@@ -7,7 +7,6 @@ import {
   Maximize2,
   RefreshCw,
   SlidersHorizontal,
-  Trash2,
   X,
 } from 'lucide-react'
 import { relightOptions, type RelightSettings } from '../../../shared/relight.js'
@@ -40,14 +39,12 @@ interface RelightHistoryViewProps {
   loading: boolean
   error: string
   retentionDays: number
-  deletingId: string | null
   openingId: string | null
   downloadingId: string | null
   onRefresh: () => void
   onBackToStudio: () => void
   onOpenInEditor: (item: RelightHistoryItem) => void
   onDownload: (item: RelightHistoryItem) => void
-  onDelete: (id: string) => void
 }
 
 function formatTimestamp(iso: string) {
@@ -69,16 +66,13 @@ export function RelightHistoryView({
   loading,
   error,
   retentionDays,
-  deletingId,
   openingId,
   downloadingId,
   onRefresh,
   onBackToStudio,
   onOpenInEditor,
   onDownload,
-  onDelete,
 }: RelightHistoryViewProps) {
-  const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null)
   const [previewId, setPreviewId] = React.useState<string | null>(null)
   const [visibleCount, setVisibleCount] = React.useState(HISTORY_PAGE_SIZE)
   const visibleItems = React.useMemo(
@@ -89,12 +83,6 @@ export function RelightHistoryView({
     () => (previewId ? items.find((item) => item.id === previewId) ?? null : null),
     [items, previewId]
   )
-
-  React.useEffect(() => {
-    if (!confirmDeleteId) return
-    const timer = window.setTimeout(() => setConfirmDeleteId(null), 4000)
-    return () => window.clearTimeout(timer)
-  }, [confirmDeleteId])
 
   React.useEffect(() => {
     if (!previewItem) return
@@ -160,10 +148,8 @@ export function RelightHistoryView({
         <>
           <div className="rs-history-grid">
             {visibleItems.map((item) => {
-              const isDeleting = deletingId === item.id
               const isOpening = openingId === item.id
               const isDownloading = downloadingId === item.id
-              const confirming = confirmDeleteId === item.id
 
               return (
                 <article key={item.id} className="rs-history-card">
@@ -230,7 +216,7 @@ export function RelightHistoryView({
                       type="button"
                       className="rs-primary-btn rs-history-open-btn"
                       onClick={() => onOpenInEditor(item)}
-                      disabled={isDeleting || isOpening}
+                      disabled={isOpening}
                     >
                       {isOpening ? <Loader2 size={15} className="rs-spin" /> : <SlidersHorizontal size={15} />}
                       <span>Buka di Studio</span>
@@ -241,7 +227,6 @@ export function RelightHistoryView({
                         type="button"
                         className="rs-secondary-btn"
                         onClick={() => setPreviewId(item.id)}
-                        disabled={isDeleting}
                       >
                         <Maximize2 size={14} />
                         <span>Layar Penuh</span>
@@ -251,34 +236,10 @@ export function RelightHistoryView({
                         type="button"
                         className="rs-secondary-btn"
                         onClick={() => onDownload(item)}
-                        disabled={isDeleting || isDownloading}
+                        disabled={isDownloading}
                       >
                         {isDownloading ? <Loader2 size={14} className="rs-spin" /> : <Download size={14} />}
                         <span>Unduh</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`rs-history-delete-btn${confirming ? ' is-confirm' : ''}`}
-                        disabled={isDeleting}
-                        onClick={() => {
-                          if (confirming) {
-                            setConfirmDeleteId(null)
-                            onDelete(item.id)
-                          } else {
-                            setConfirmDeleteId(item.id)
-                          }
-                        }}
-                        aria-label={confirming ? 'Konfirmasi hapus riwayat' : 'Hapus riwayat'}
-                      >
-                        {isDeleting ? (
-                          <Loader2 size={14} className="rs-spin" />
-                        ) : (
-                          <>
-                            <Trash2 size={14} />
-                            {confirming && <span>Hapus?</span>}
-                          </>
-                        )}
                       </button>
                     </div>
                   </div>

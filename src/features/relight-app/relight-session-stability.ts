@@ -222,18 +222,36 @@ export function stabilizeHistoryItems<
     beforeUrl: string
     afterUrl: string
     daysRemaining: number
+    createdAt?: string
   },
 >(prev: T[], next: T[], nowMs = Date.now()): T[] {
   if (next.length === 0) {
     return prev.length === 0 ? prev : next
   }
+
+  const orderedNext =
+    next.length <= 1
+      ? next
+      : next
+          .map((item, idx) => {
+            const parsed = item.createdAt ? Date.parse(item.createdAt) : Number.NaN
+            return { item, idx, ms: Number.isNaN(parsed) ? null : parsed }
+          })
+          .sort((a, b) => {
+            if (a.ms !== null && b.ms !== null && a.ms !== b.ms) {
+              return b.ms - a.ms
+            }
+            return a.idx - b.idx
+          })
+          .map((entry) => entry.item)
+
   const prevById = new Map<string, T>()
   for (const item of prev) {
     prevById.set(item.id, item)
   }
 
-  let allSameRefs = prev.length === next.length
-  const merged = next.map((nextItem, idx) => {
+  let allSameRefs = prev.length === orderedNext.length
+  const merged = orderedNext.map((nextItem, idx) => {
     const prevItem = prevById.get(nextItem.id)
     if (!prevItem) {
       allSameRefs = false
