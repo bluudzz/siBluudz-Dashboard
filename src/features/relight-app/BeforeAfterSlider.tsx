@@ -22,7 +22,7 @@ function preloadAndDecode(src: string): Promise<void> {
     img.decoding = 'async'
     const finish = () => {
       if (typeof img.decode === 'function') {
-        void img.decode().catch(() => {}).finally(resolve)
+        void img.decode().catch(() => { }).finally(resolve)
       } else {
         resolve()
       }

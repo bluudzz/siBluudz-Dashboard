@@ -10,6 +10,7 @@ import outlookRoutes from './outlook/outlook.routes.js'
 import gmailRoutes from './gmail/gmail.routes.js'
 import aiRoutes, { syncNineRouterCatalogIfStale } from './routes/ai.routes.js'
 import adminRoutes from './routes/admin.routes.js'
+import sibluudzHubRoutes from './routes/sibluudz-hub.routes.js'
 import automationRoutes from './routes/automation.routes.js'
 import { workflowMediaRouter } from './workflow-media.js'
 import instagramRoutes from './routes/instagram.routes.js'
@@ -40,6 +41,7 @@ app.use('/api/outlook', outlookRoutes)
 app.use('/api/gmail', gmailRoutes)
 app.use('/api/ai', aiRoutes)
 app.use('/api/admin', adminRoutes)
+app.use('/api/admin/sibluudz-hub', sibluudzHubRoutes)
 app.use('/api/admin/relight', relightAdminRouter)
 app.use('/api/relight', relightPublicRouter)
 app.use('/api/workflows', automationRoutes)

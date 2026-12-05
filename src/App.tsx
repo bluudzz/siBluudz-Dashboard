@@ -17,6 +17,8 @@ import { WorkflowLocalOnlyLock } from '@/features/automation/WorkflowLocalOnlyLo
 import { isLocalhostOrigin } from '@/lib/localHost'
 import { AuthPage } from '@/features/auth/AuthPage'
 import { RelightStandaloneApp } from '@/features/relight-app/RelightStandaloneApp'
+import { RelightAdminPage } from '@/features/relight-admin/RelightAdminPage'
+import { SiBluudzHubPage } from '@/features/sibluudz-hub/SiBluudzHubPage'
 import { useUser } from '@/context/UserContext'
 import type { InvoiceRecord } from '@/types/invoice'
 
@@ -131,8 +133,12 @@ function DashboardContent() {
           : <WorkflowLocalOnlyLock onGoHome={() => setActiveTab('overview')} />
       case 'email-manager':
         return <EmailManagerPage />
+      case 'sibluudz-hub':
+        return profile.role === 'admin' ? <SiBluudzHubPage /> : <LaunchpadPage initialCategory="all" />
       case 'relight-admin':
-        return profile.role === 'admin' ? <SettingsPage initialTab="relight" /> : <LaunchpadPage initialCategory="all" />
+        return profile.role === 'admin'
+          ? <RelightAdminPage onOpenAiConfig={() => setActiveTab('admin-users')} />
+          : <LaunchpadPage initialCategory="all" />
       case 'admin-users':
         return <SettingsPage initialTab="ai" />
       case 'settings':

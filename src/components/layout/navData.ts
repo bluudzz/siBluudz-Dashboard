@@ -8,6 +8,7 @@ import {
   Download,
   Mail,
   Workflow,
+  Gamepad2,
   Sun,
 } from 'lucide-react'
 
@@ -90,6 +91,14 @@ export const navigationSections: NavSection[] = [
     title: 'Panel Admin',
     adminOnly: true,
     items: [
+      {
+        title: 'siBluudz Hub',
+        id: 'sibluudz-hub',
+        icon: Gamepad2,
+        badge: 'Hub',
+        description: 'Kelola license key, status game, bot online & pengaturan Discord siBluudz Hub',
+        adminOnly: true,
+      },
       {
         title: 'Relight Studio',
         id: 'relight-admin',
