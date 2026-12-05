@@ -18,6 +18,7 @@ import { relightAdminRouter, relightPublicRouter } from './routes/relight.routes
 import { googleDriveRouter } from './workflow-drive.js'
 import { workflowChannelsRouter } from './workflow-notify.js'
 import { isLocalWorkflowEnvironment } from './middleware/local-workflow.js'
+import { blockExploitProbesMiddleware, securityHeadersMiddleware } from './security.js'
 import { startWorkflowScheduler } from './workflow-scheduler.js'
 import { startGeneratedFilesCleanup } from './generated-cleanup.js'
 
@@ -25,7 +26,10 @@ const app = express()
 const port = Number(process.env.API_PORT || 3001)
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+app.disable('x-powered-by')
 app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : false)
+app.use(securityHeadersMiddleware)
+app.use(blockExploitProbesMiddleware)
 app.use(express.json({ limit: '32mb' }))
 
 // Mount modular feature routes

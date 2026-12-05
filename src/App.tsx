@@ -91,7 +91,9 @@ function DashboardContent() {
   if (authLoading) {
     return <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Memeriksa sesi akun...</div>
   }
-  if (!isAuthenticated) return <AuthPage startupError={dataError} />
+  if (!isAuthenticated || profile.role !== 'admin') {
+    return <AuthPage startupError={dataError || (isAuthenticated ? 'Akses ditolak: Panel ini khusus Administrator.' : '')} />
+  }
   if (dataLoading) {
     return <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Memuat data akun...</div>
   }

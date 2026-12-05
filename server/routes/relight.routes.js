@@ -16,7 +16,13 @@ import {
   requireSameOrigin,
   sessionDurationMs,
   verifyPassword,
+  verifyPasswordConstantTime,
 } from '../middleware/auth.js'
+import {
+  checkLoginLockout,
+  clearLoginFailures,
+  recordLoginFailure,
+} from '../security.js'
 import {
   buildRelightPrompt,
   defaultRelightSettings,
@@ -504,18 +510,29 @@ export function createRelightPublicRouter(deps = {}) {
 
   router.post('/auth/login', requireRelightSameOrigin, rateLimitAuth, async (req, res, next) => {
     try {
-      const identifier = String(req.body?.identifier || '').trim().toLowerCase()
-      const password = typeof req.body?.password === 'string' ? req.body.password : ''
+      const identifier = String(req.body?.identifier || '').trim().toLowerCase().slice(0, 254)
+      const password = typeof req.body?.password === 'string' ? req.body.password.slice(0, 256) : ''
 
       if (!identifier || !password) {
         return res.status(400).json({ error: 'Username/email dan kata sandi wajib diisi.' })
+      }
+
+      const lockState = checkLoginLockout(req, `relight:${identifier}`)
+      if (lockState.locked) {
+        res.setHeader('Retry-After', String(lockState.retryAfterSec))
+        const minutes = Math.max(1, Math.ceil(lockState.retryAfterSec / 60))
+        return res.status(429).json({
+          error: `Terlalu banyak percobaan login gagal. Coba kembali dalam ${minutes} menit.`,
+        })
       }
 
       const user = db
         .prepare('select * from relight_users where lower(username) = ? or lower(email) = ?')
         .get(identifier, identifier)
 
-      if (!user || !(await verifyPassword(password, user.password_hash))) {
+      const passwordMatched = await verifyPasswordConstantTime(password, user?.password_hash)
+      if (!user || !passwordMatched) {
+        recordLoginFailure(req, `relight:${identifier}`)
         return res.status(401).json({ error: 'Username/email atau kata sandi salah.' })
       }
 
@@ -523,11 +540,14 @@ export function createRelightPublicRouter(deps = {}) {
         return res.status(403).json({ error: 'Akun Anda sedang dinonaktifkan oleh administrator.' })
       }
 
+      clearLoginFailures(req, `relight:${identifier}`)
+      const now = Date.now()
+      db.prepare('delete from relight_sessions where expires_at <= ?').run(now)
       const token = randomBytes(32).toString('base64url')
       db.prepare('insert into relight_sessions (token_hash, user_id, expires_at) values (?, ?, ?)').run(
         hashToken(token),
         user.id,
-        Date.now() + sessionDurationMs
+        now + sessionDurationMs
       )
       db.prepare(`update relight_users set last_login_at = datetime('now') where id = ?`).run(user.id)
       setRelightSessionCookie(res, token)

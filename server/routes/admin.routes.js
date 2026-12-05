@@ -1,6 +1,7 @@
 import { Router } from 'express'
+import { randomUUID } from 'node:crypto'
 import { db, getSetting, setSetting, getNineRouterConfig } from '../db.js'
-import { requireSameOrigin, requireAdmin, userResponse, hashPassword } from '../middleware/auth.js'
+import { requireSameOrigin, requireAdmin, userResponse, hashPassword, normalizeEmail, isValidEmail } from '../middleware/auth.js'
 import {
   fetchNineRouterModels,
   fetchNineRouterImageModels,
@@ -41,6 +42,76 @@ router.get('/users', requireAdmin, (_req, res) => {
     }
   })
   res.json({ users: formatted })
+})
+
+router.post('/users', requireSameOrigin, requireAdmin, async (req, res, next) => {
+  try {
+    const email = normalizeEmail(req.body?.email)
+    const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : ''
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : ''
+    const password = typeof req.body?.password === 'string' ? req.body.password : ''
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ error: 'Masukkan alamat email yang valid.' })
+    }
+    if (rawUsername && !/^[a-zA-Z0-9_.-]{3,30}$/.test(rawUsername)) {
+      return res.status(400).json({ error: 'Username harus 3-30 karakter (huruf, angka, titik, dash, underscore).' })
+    }
+    if (!name) {
+      return res.status(400).json({ error: 'Nama tampilan wajib diisi.' })
+    }
+    if (password.length < 10 || password.length > 256) {
+      return res.status(400).json({ error: 'Kata sandi minimal 10 karakter.' })
+    }
+
+    const dupEmail = db.prepare('select id from users where lower(email) = ?').get(email)
+    if (dupEmail) {
+      return res.status(409).json({ error: 'Email tersebut sudah terdaftar.' })
+    }
+    if (rawUsername) {
+      const dupUsername = db.prepare('select id from users where lower(username) = ?').get(rawUsername.toLowerCase())
+      if (dupUsername) {
+        return res.status(409).json({ error: 'Username tersebut sudah digunakan.' })
+      }
+    }
+
+    const userId = randomUUID()
+    const passwordHash = await hashPassword(password)
+    db.prepare(
+      'insert into users (id, email, username, password_hash, name, role, tier) values (?, ?, ?, ?, ?, ?, ?)'
+    ).run(userId, email, rawUsername || null, passwordHash, name, 'admin', 'pro')
+
+    const created = db.prepare('select * from users where id = ?').get(userId)
+    res.status(201).json({ user: userResponse(created) })
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.post('/users/purge-non-admin', requireSameOrigin, requireAdmin, (_req, res) => {
+  const nonAdmins = db.prepare("select id from users where role != 'admin'").all()
+  const ids = nonAdmins.map((u) => u.id)
+  if (ids.length === 0) {
+    return res.json({ deletedCount: 0 })
+  }
+
+  const purgeTx = db.transaction((targetIds) => {
+    const delSessions = db.prepare('delete from sessions where user_id = ?')
+    const delInvoices = db.prepare('delete from invoices where user_id = ?')
+    const delAiLogs = db.prepare('delete from ai_usage_logs where user_id = ?')
+    const delAiHist = db.prepare('delete from ai_history where user_id = ?')
+    const delUser = db.prepare('delete from users where id = ?')
+    for (const id of targetIds) {
+      delSessions.run(id)
+      delInvoices.run(id)
+      delAiLogs.run(id)
+      delAiHist.run(id)
+      delUser.run(id)
+    }
+  })
+  purgeTx(ids)
+
+  res.json({ deletedCount: ids.length })
 })
 
 router.patch('/users/:id', requireSameOrigin, requireAdmin, (req, res) => {
@@ -97,6 +168,10 @@ router.patch('/users/:id', requireSameOrigin, requireAdmin, (req, res) => {
   const assignments = Object.keys(updates).map((f) => `${f} = @${f}`).join(', ')
   db.prepare(`update users set ${assignments}, updated_at = datetime('now') where id = @id`)
     .run({ ...updates, id: targetId })
+
+  if (updates.role && updates.role !== 'admin') {
+    db.prepare('delete from sessions where user_id = ?').run(targetId)
+  }
 
   const updatedUser = db.prepare('select * from users where id = ?').get(targetId)
   res.json({ user: userResponse(updatedUser) })

@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { OAuth2Client } from 'google-auth-library'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { db } from '../db.js'
 import {
   appOrigin,
@@ -14,11 +14,17 @@ import {
   userResponse,
   hashPassword,
   verifyPassword,
+  verifyPasswordConstantTime,
   normalizeEmail,
-  isValidEmail,
-  assignRole,
   hashToken,
 } from '../middleware/auth.js'
+import {
+  issueCaptchaChallenge,
+  verifyCaptchaChallenge,
+  checkLoginLockout,
+  recordLoginFailure,
+  clearLoginFailures,
+} from '../security.js'
 
 const router = Router()
 
@@ -32,53 +38,79 @@ export const googleClient = googleEnabled
   : null
 
 router.get('/config', (_req, res) => {
-  res.json({ googleEnabled })
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+  res.json({
+    googleEnabled,
+    registrationEnabled: false,
+    captchaRequired: true,
+    adminOnly: true,
+  })
 })
 
-router.post('/auth/register', requireSameOrigin, rateLimitAuth, async (req, res, next) => {
+router.get('/auth/captcha', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
   try {
-    const email = normalizeEmail(req.body?.email)
-    const password = req.body?.password
-    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : ''
-    if (!isValidEmail(email)) return res.status(400).json({ error: 'Masukkan alamat email yang valid.' })
-    if (typeof password !== 'string' || password.length < 10) {
-      return res.status(400).json({ error: 'Kata sandi harus memiliki minimal 10 karakter.' })
-    }
-    if (!name) return res.status(400).json({ error: 'Nama lengkap wajib diisi.' })
-    const userId = randomUUID()
-    const passwordHash = await hashPassword(password)
-    try {
-      db.prepare('insert into users (id, email, password_hash, name, role) values (?, ?, ?, ?, ?)')
-        .run(userId, email, passwordHash, name, assignRole(email))
-    } catch (error) {
-      if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-        return res.status(409).json({ error: 'Email tersebut sudah terdaftar.' })
-      }
-      throw error
-    }
-    await createUserSession(userId, res)
-    res.status(201).json({ user: userResponse(db.prepare('select * from users where id = ?').get(userId)) })
+    const challenge = await issueCaptchaChallenge(req)
+    res.json(challenge)
   } catch (error) {
-    next(error)
+    const status = Number.isInteger(error?.status) ? error.status : 500
+    res.status(status).json({ error: error?.message || 'Gagal memuat kode keamanan CAPTCHA.' })
   }
+})
+
+router.post('/auth/register', requireSameOrigin, rateLimitAuth, (_req, res) => {
+  res.status(403).json({
+    error: 'Pendaftaran publik telah ditutup. Panel siBluudz khusus untuk Administrator.',
+  })
 })
 
 router.post('/auth/login', requireSameOrigin, rateLimitAuth, async (req, res, next) => {
   try {
     const identifier = typeof req.body?.identifier === 'string'
-      ? req.body.identifier.trim().toLowerCase()
+      ? req.body.identifier.trim().toLowerCase().slice(0, 254)
       : normalizeEmail(req.body?.email)
     const password = req.body?.password
-    if (!identifier || typeof password !== 'string') {
-      return res.status(400).json({ error: 'Email/username atau kata sandi tidak valid.' })
+    const honeypot = typeof req.body?.website === 'string' ? req.body.website.trim() : ''
+
+    if (honeypot) {
+      recordLoginFailure(req, identifier)
+      return res.status(403).json({ error: 'Permintaan ditolak oleh sistem proteksi.' })
     }
+
+    const lockState = checkLoginLockout(req, identifier)
+    if (lockState.locked) {
+      res.setHeader('Retry-After', String(lockState.retryAfterSec))
+      const minutes = Math.max(1, Math.ceil(lockState.retryAfterSec / 60))
+      return res.status(429).json({
+        error: `Terlalu banyak percobaan login gagal. Akses dikunci sementara selama ${minutes} menit.`,
+      })
+    }
+
+    const captchaResult = verifyCaptchaChallenge(req, req.body?.captchaId, req.body?.captchaAnswer)
+    if (!captchaResult.ok) {
+      return res.status(400).json({
+        error: captchaResult.error,
+        code: 'CAPTCHA_INVALID',
+      })
+    }
+
+    if (!identifier || typeof password !== 'string' || password.length === 0 || password.length > 256) {
+      recordLoginFailure(req, identifier)
+      return res.status(401).json({ error: 'Kredensial tidak valid atau akun bukan Administrator.' })
+    }
+
     const user = db.prepare(`
-      select * from users 
+      select * from users
       where lower(email) = ? or (username is not null and lower(username) = ?)
     `).get(identifier, identifier)
-    if (!user?.password_hash || !(await verifyPassword(password, user.password_hash))) {
-      return res.status(401).json({ error: 'Email/username atau kata sandi salah.' })
+
+    const passwordMatched = await verifyPasswordConstantTime(password, user?.password_hash)
+    if (!user || !passwordMatched || user.role !== 'admin') {
+      recordLoginFailure(req, identifier)
+      return res.status(401).json({ error: 'Kredensial tidak valid atau akun bukan Administrator.' })
     }
+
+    clearLoginFailures(req, identifier)
     await createUserSession(user.id, res)
     res.json({ user: userResponse(user) })
   } catch (error) {
@@ -93,14 +125,19 @@ router.post('/auth/logout', requireSameOrigin, requireUser, (req, res) => {
 })
 
 router.get('/auth/status', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
   const token = parseCookies(req.headers.cookie)[sessionCookieName]
   if (!token) return res.json({ authenticated: false })
+  const tokenHash = hashToken(token)
   const user = db.prepare(`
     select users.id, users.email, users.username, users.name, users.company, users.phone, users.address, users.role, users.tier, users.ai_daily_limit, users.password_hash
     from sessions join users on users.id = sessions.user_id
     where sessions.token_hash = ? and sessions.expires_at > ?
-  `).get(hashToken(token), Date.now())
-  if (!user) {
+  `).get(tokenHash, Date.now())
+  if (!user || user.role !== 'admin') {
+    if (user && user.role !== 'admin') {
+      db.prepare('delete from sessions where token_hash = ?').run(tokenHash)
+    }
     clearSessionCookie(res)
     return res.json({ authenticated: false })
   }
@@ -111,6 +148,9 @@ router.get('/auth/status', (req, res) => {
 })
 
 router.get('/me', requireUser, (req, res) => {
+  if (req.user?.role !== 'admin') {
+    return res.status(403).json({ error: 'Akses ditolak: Panel ini khusus Administrator.' })
+  }
   const invoices = db.prepare('select data from invoices where user_id = ? order by updated_at desc')
     .all(req.user.id)
     .map((row) => JSON.parse(row.data))
@@ -169,6 +209,8 @@ router.post('/profile/password', requireSameOrigin, requireUser, async (req, res
     const newHash = await hashPassword(newPassword)
     db.prepare(`update users set password_hash = ?, updated_at = datetime('now') where id = ?`)
       .run(newHash, req.user.id)
+    db.prepare('delete from sessions where user_id = ? and token_hash != ?')
+      .run(req.user.id, req.sessionTokenHash || '')
     res.json({ ok: true, message: 'Kata sandi berhasil diperbarui.' })
   } catch (error) {
     next(error)
@@ -218,20 +260,17 @@ router.get('/auth/google/callback', async (req, res, next) => {
     }
 
     const email = normalizeEmail(payload.email)
-    const existingUser = db.prepare('select * from users where email = ?').get(email)
-    let userId
-    if (existingUser) {
-      userId = existingUser.id
-      db.prepare(`
-        update users set google_sub = coalesce(google_sub, ?), name = case when name = '' then ? else name end,
-        updated_at = datetime('now') where id = ?
-      `).run(payload.sub, payload.name || '', userId)
-    } else {
-      userId = randomUUID()
-      db.prepare('insert into users (id, email, google_sub, name, role) values (?, ?, ?, ?, ?)')
-        .run(userId, email, payload.sub, payload.name || '', assignRole(email))
+    const existingUser = db.prepare('select * from users where lower(email) = ?').get(email)
+    if (!existingUser || existingUser.role !== 'admin') {
+      return res.redirect(`${appOrigin}/?authError=unauthorized`)
     }
-    await createUserSession(userId, res)
+
+    db.prepare(`
+      update users set google_sub = coalesce(google_sub, ?), name = case when name = '' then ? else name end,
+      updated_at = datetime('now') where id = ?
+    `).run(payload.sub, payload.name || '', existingUser.id)
+
+    await createUserSession(existingUser.id, res)
     res.redirect(appOrigin)
   } catch (error) {
     next(error)

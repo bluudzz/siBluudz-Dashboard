@@ -114,11 +114,18 @@ export function requireSameOrigin(req, res, next) {
 
 export function rateLimitAuth(req, res, next) {
   const now = Date.now()
-  const ip = req.ip
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown'
   const attempts = (authAttempts.get(ip) ?? []).filter((time) => now - time < 15 * 60 * 1000)
-  if (attempts.length >= 15) return res.status(429).json({ error: 'Terlalu banyak percobaan. Coba lagi dalam 15 menit.' })
+  if (attempts.length >= 20) {
+    res.setHeader('Retry-After', '900')
+    return res.status(429).json({ error: 'Terlalu banyak percobaan. Coba lagi dalam 15 menit.' })
+  }
   attempts.push(now)
   authAttempts.set(ip, attempts)
+  if (authAttempts.size > 5000) {
+    const oldestKey = authAttempts.keys().next().value
+    if (oldestKey !== undefined) authAttempts.delete(oldestKey)
+  }
   next()
 }
 
@@ -149,9 +156,11 @@ export function requireAdmin(req, res, next) {
 }
 
 export async function createUserSession(userId, res) {
+  const now = Date.now()
+  db.prepare('delete from sessions where expires_at <= ?').run(now)
   const token = randomBytes(32).toString('base64url')
   db.prepare('insert into sessions (token_hash, user_id, expires_at) values (?, ?, ?)')
-    .run(hashToken(token), userId, Date.now() + sessionDurationMs)
+    .run(hashToken(token), userId, now + sessionDurationMs)
   setSessionCookie(res, token)
 }
 
@@ -193,12 +202,31 @@ export async function hashPassword(password) {
   return `${salt}:${Buffer.from(derived).toString('hex')}`
 }
 
+let cachedDummyHashPromise = null
+
+function getDummyPasswordHash() {
+  if (!cachedDummyHashPromise) {
+    cachedDummyHashPromise = hashPassword(randomBytes(24).toString('hex'))
+  }
+  return cachedDummyHashPromise
+}
+
 export async function verifyPassword(password, storedHash) {
+  if (typeof storedHash !== 'string' || !storedHash.includes(':')) return false
   const [salt, hash] = storedHash.split(':')
   if (!salt || !hash) return false
   const expected = Buffer.from(hash, 'hex')
   const actual = Buffer.from(await scrypt(password, salt, expected.length))
   return actual.length === expected.length && timingSafeEqual(actual, expected)
+}
+
+export async function verifyPasswordConstantTime(password, storedHash) {
+  const safeInput = typeof password === 'string' ? password.slice(0, 256) : ''
+  const targetHash = typeof storedHash === 'string' && storedHash.includes(':')
+    ? storedHash
+    : await getDummyPasswordHash()
+  const matched = await verifyPassword(safeInput, targetHash)
+  return Boolean(storedHash) && matched
 }
 
 export function normalizeEmail(value) {

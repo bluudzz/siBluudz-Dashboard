@@ -7,6 +7,8 @@ import {
   X,
   Search,
   RefreshCw,
+  Plus,
+  ShieldCheck,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -54,6 +56,16 @@ export function AdminUsersCard() {
   const [resettingLoading, setResettingLoading] = React.useState(false)
   const [resetError, setResetError] = React.useState('')
   const [resetSuccess, setResetSuccess] = React.useState('')
+
+  // State for Create Admin Modal & Purge Non-Admin
+  const [showCreateAdmin, setShowCreateAdmin] = React.useState(false)
+  const [createName, setCreateName] = React.useState('')
+  const [createEmail, setCreateEmail] = React.useState('')
+  const [createUsername, setCreateUsername] = React.useState('')
+  const [createPassword, setCreatePassword] = React.useState('')
+  const [creatingAdmin, setCreatingAdmin] = React.useState(false)
+  const [createAdminError, setCreateAdminError] = React.useState('')
+  const [purgingNonAdmin, setPurgingNonAdmin] = React.useState(false)
 
   // Fetch Users
   const fetchUsers = React.useCallback(async () => {
@@ -183,6 +195,59 @@ export function AdminUsersCard() {
     }
   }
 
+  const nonAdminCount = users.filter((u) => u.role !== 'admin').length
+
+  const handleCreateAdmin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (creatingAdmin) return
+    setCreatingAdmin(true)
+    setCreateAdminError('')
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: createName.trim(),
+          email: createEmail.trim(),
+          username: createUsername.trim(),
+          password: createPassword,
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data) throw new Error(data?.error || 'Gagal membuat akun Administrator.')
+      setShowCreateAdmin(false)
+      setCreateName('')
+      setCreateEmail('')
+      setCreateUsername('')
+      setCreatePassword('')
+      fetchUsers()
+    } catch (err) {
+      setCreateAdminError(err instanceof Error ? err.message : 'Gagal membuat akun Administrator.')
+    } finally {
+      setCreatingAdmin(false)
+    }
+  }
+
+  const handlePurgeNonAdmin = async () => {
+    if (purgingNonAdmin || nonAdminCount === 0) return
+    if (!window.confirm(`Hapus seluruh ${nonAdminCount} akun non-admin beserta sesi aktif mereka secara permanen?`)) return
+    setPurgingNonAdmin(true)
+    try {
+      const res = await fetch('/api/admin/users/purge-non-admin', {
+        method: 'POST',
+        credentials: 'same-origin',
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(data?.error || 'Gagal membersihkan akun non-admin.')
+      fetchUsers()
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Gagal membersihkan akun non-admin.')
+    } finally {
+      setPurgingNonAdmin(false)
+    }
+  }
+
   const filteredUsers = users.filter((u) => {
     if (!searchQuery.trim()) return true
     const q = searchQuery.toLowerCase()
@@ -209,7 +274,32 @@ export function AdminUsersCard() {
               </CardDescription>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {nonAdminCount > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handlePurgeNonAdmin()}
+                  disabled={purgingNonAdmin}
+                  className="h-9 text-xs border-rose-500/40 text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5 mr-1" />
+                  {purgingNonAdmin ? 'Membersihkan...' : `Bersihkan Non-Admin (${nonAdminCount})`}
+                </Button>
+              )}
+
+              <Button
+                size="sm"
+                onClick={() => {
+                  setCreateAdminError('')
+                  setShowCreateAdmin(true)
+                }}
+                className="h-9 text-xs cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5 mr-1" />
+                Tambah Admin
+              </Button>
+
               {/* Search Input */}
               <div className="relative w-full sm:w-60">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -539,6 +629,95 @@ export function AdminUsersCard() {
               </Button>
             </div>
           </div>
+        </div>
+      )}
+
+      {showCreateAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={(e) => void handleCreateAdmin(e)}
+            className="w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-xl space-y-4 animate-in fade-in zoom-in-95 duration-200"
+          >
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-primary" />
+                Tambah Akun Administrator
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCreateAdmin(false)}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1.5">
+                <label className="font-semibold text-muted-foreground">Nama Tampilan</label>
+                <Input
+                  required
+                  value={createName}
+                  onChange={(e) => setCreateName(e.target.value)}
+                  placeholder="Nama Administrator"
+                  className="text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-semibold text-muted-foreground">Email Admin</label>
+                <Input
+                  type="email"
+                  required
+                  value={createEmail}
+                  onChange={(e) => setCreateEmail(e.target.value)}
+                  placeholder="admin@domain.com"
+                  className="text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-semibold text-muted-foreground">Username Login (Opsional)</label>
+                <Input
+                  value={createUsername}
+                  onChange={(e) => setCreateUsername(e.target.value)}
+                  placeholder="admin_utama"
+                  className="text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-semibold text-muted-foreground">Kata Sandi (Min. 10 karakter)</label>
+                <Input
+                  type="password"
+                  required
+                  minLength={10}
+                  value={createPassword}
+                  onChange={(e) => setCreatePassword(e.target.value)}
+                  placeholder="Minimal 10 karakter kuat"
+                  className="text-xs"
+                />
+              </div>
+
+              {createAdminError && (
+                <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 p-2 text-rose-600 dark:text-rose-400">
+                  {createAdminError}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowCreateAdmin(false)}
+                disabled={creatingAdmin}
+              >
+                Batal
+              </Button>
+              <Button type="submit" size="sm" disabled={creatingAdmin}>
+                {creatingAdmin ? 'Menyimpan...' : 'Buat Akun Admin'}
+              </Button>
+            </div>
+          </form>
         </div>
       )}
     </>
