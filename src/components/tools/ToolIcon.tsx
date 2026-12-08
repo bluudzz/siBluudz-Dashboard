@@ -27,11 +27,15 @@ import {
   Wallet,
   FileSpreadsheet,
   Download,
+  Gamepad2,
+  PawPrint,
   type LucideProps,
 } from 'lucide-react'
 
 export const iconMap: Record<string, React.FC<LucideProps>> = {
   Bot,
+  Gamepad2,
+  PawPrint,
   Sparkles,
   Cpu,
   GitBranch,

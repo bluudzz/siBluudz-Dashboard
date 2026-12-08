@@ -18,6 +18,7 @@ import {
   Mail,
   Lock,
   Gamepad2,
+  PawPrint,
   Sun,
 } from 'lucide-react'
 import { useUser } from '@/context/UserContext'
@@ -71,6 +72,7 @@ export function CommandDialog({ open, onClose, onSelectTab }: CommandDialogProps
     { title: 'Invoice App (Daftar & Builder)', tab: 'invoice', icon: Receipt, category: 'Aplikasi' },
     ...(profile.role === 'admin'
       ? [
+          { title: 'Pet Garden Realms (Roblox Live Config, Eggs, Weight & Admin)', tab: 'pet-garden-admin', icon: PawPrint, category: 'Panel Admin' },
           { title: 'siBluudz Hub (Admin Control Center)', tab: 'sibluudz-hub', icon: Gamepad2, category: 'Panel Admin' },
           { title: 'Relight Studio (Akun, Kuota & Pengaturan Web)', tab: 'relight-admin', icon: Sun, category: 'Panel Admin' },
           { title: 'Pengaturan 9router AI & Pengguna', tab: 'admin-users', icon: Users, category: 'Panel Admin' },

@@ -54,6 +54,7 @@ export function Header({
     'invoices-list': 'Invoice',
     invoice: 'Invoice',
     'email-manager': 'Email Manager',
+    'pet-garden-admin': 'Pet Garden Realms',
     'sibluudz-hub': 'siBluudz Hub',
     'relight-admin': 'Relight Studio',
     'admin-users': 'Kelola Pengguna & AI',

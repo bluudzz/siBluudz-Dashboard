@@ -16,6 +16,7 @@ import { workflowMediaRouter } from './workflow-media.js'
 import instagramRoutes from './routes/instagram.routes.js'
 import downloaderRoutes from './routes/downloader.routes.js'
 import { relightAdminRouter, relightPublicRouter } from './routes/relight.routes.js'
+import { petGardenAdminRouter, petGardenGameRouter } from './routes/pet-garden.routes.js'
 import { googleDriveRouter } from './workflow-drive.js'
 import { workflowChannelsRouter } from './workflow-notify.js'
 import { isLocalWorkflowEnvironment } from './middleware/local-workflow.js'
@@ -43,6 +44,8 @@ app.use('/api/ai', aiRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/admin/sibluudz-hub', sibluudzHubRoutes)
 app.use('/api/admin/relight', relightAdminRouter)
+app.use('/api/admin/pet-garden', petGardenAdminRouter)
+app.use('/api/pet-garden/game', petGardenGameRouter)
 app.use('/api/relight', relightPublicRouter)
 app.use('/api/workflows', automationRoutes)
 app.use('/api/workflow-media', workflowMediaRouter)

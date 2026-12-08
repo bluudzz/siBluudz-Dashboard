@@ -9,6 +9,7 @@ import {
   Mail,
   Workflow,
   Gamepad2,
+  PawPrint,
   Sun,
 } from 'lucide-react'
 
@@ -91,6 +92,14 @@ export const navigationSections: NavSection[] = [
     title: 'Panel Admin',
     adminOnly: true,
     items: [
+      {
+        title: 'Pet Garden Realms',
+        id: 'pet-garden-admin',
+        icon: PawPrint,
+        badge: 'Roblox',
+        description: 'Live balancing Pet, Weight, Egg Drops, Senjata, Boss & Remote Admin Pet Garden Realms',
+        adminOnly: true,
+      },
       {
         title: 'siBluudz Hub',
         id: 'sibluudz-hub',

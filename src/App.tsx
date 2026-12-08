@@ -19,6 +19,7 @@ import { AuthPage } from '@/features/auth/AuthPage'
 import { RelightStandaloneApp } from '@/features/relight-app/RelightStandaloneApp'
 import { RelightAdminPage } from '@/features/relight-admin/RelightAdminPage'
 import { SiBluudzHubPage } from '@/features/sibluudz-hub/SiBluudzHubPage'
+import { PetGardenAdminPage } from '@/features/pet-garden-admin/PetGardenAdminPage'
 import { useUser } from '@/context/UserContext'
 import type { InvoiceRecord } from '@/types/invoice'
 
@@ -133,6 +134,8 @@ function DashboardContent() {
           : <WorkflowLocalOnlyLock onGoHome={() => setActiveTab('overview')} />
       case 'email-manager':
         return <EmailManagerPage />
+      case 'pet-garden-admin':
+        return profile.role === 'admin' ? <PetGardenAdminPage /> : <LaunchpadPage initialCategory="all" />
       case 'sibluudz-hub':
         return profile.role === 'admin' ? <SiBluudzHubPage /> : <LaunchpadPage initialCategory="all" />
       case 'relight-admin':
