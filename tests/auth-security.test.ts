@@ -42,6 +42,7 @@ test('admin-only auth disables public registration, enforces rasterized single-u
   app.use('/api', authRoutes)
   app.use('/api/admin', adminRoutes)
   app.get('/health', (_req, res) => res.json({ ok: true }))
+  app.get('/invoice-app/index.html', (_req, res) => res.type('html').send('<!doctype html><html></html>'))
 
   const server = app.listen(0, '127.0.0.1')
   await new Promise((resolve) => server.once('listening', resolve))
@@ -81,6 +82,16 @@ test('admin-only auth disables public registration, enforces rasterized single-u
   assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(healthRes.headers.get('x-powered-by'), null)
   assert.match(healthRes.headers.get('content-security-policy') || '', /frame-ancestors 'none'/)
+  assert.match(healthRes.headers.get('content-security-policy') || '', /frame-src 'self'/)
+  assert.doesNotMatch(healthRes.headers.get('content-security-policy') || '', /unpkg\.com|cdnjs\.cloudflare\.com/)
+
+  // Invoice editor route allows same-origin framing + CDN libraries required for icons & PDF export
+  const invoiceFrameRes = await fetch(`${origin}/invoice-app/index.html`)
+  assert.equal(invoiceFrameRes.headers.get('x-frame-options'), 'SAMEORIGIN')
+  const invoiceCsp = invoiceFrameRes.headers.get('content-security-policy') || ''
+  assert.match(invoiceCsp, /frame-ancestors 'self'/)
+  assert.match(invoiceCsp, /script-src[^;]*https:\/\/unpkg\.com/)
+  assert.match(invoiceCsp, /script-src[^;]*https:\/\/cdnjs\.cloudflare\.com/)
 
   for (const probePath of ['/.env', '/.git/config', '/wp-login.php', '/phpmyadmin/']) {
     const probeRes = await fetch(`${origin}${probePath}`)

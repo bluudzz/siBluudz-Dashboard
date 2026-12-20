@@ -282,8 +282,9 @@ export function clearLoginFailures(req, identifier = '') {
 }
 
 export function securityHeadersMiddleware(req, res, next) {
+  const isInvoiceEditor = req.path === '/invoice-app/index.html' || req.path === '/invoice-app/'
   res.setHeader('X-Content-Type-Options', 'nosniff')
-  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('X-Frame-Options', isInvoiceEditor ? 'SAMEORIGIN' : 'DENY')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()')
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none')
@@ -294,17 +295,22 @@ export function securityHeadersMiddleware(req, res, next) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   }
 
+  const scriptSrc = isInvoiceEditor
+    ? "script-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com"
+    : "script-src 'self' 'unsafe-inline'"
+
   res.setHeader(
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
+      scriptSrc,
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' data: https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
       "media-src 'self' data: blob: https:",
       "connect-src 'self' https: ws: wss:",
-      "frame-ancestors 'none'",
+      "frame-src 'self'",
+      isInvoiceEditor ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self' https://accounts.google.com",

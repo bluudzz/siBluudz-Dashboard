@@ -9,6 +9,12 @@
  * - Auto-save & profile management
  */
 
+function renderIcons() {
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+}
+
 // Default Currency Formatters
 const CURRENCY_CONFIG = {
   IDR: { locale: 'id-ID', currency: 'IDR', prefix: 'Rp ', fractionDigits: 0 },
@@ -924,7 +930,7 @@ function renderItems() {
   });
 
   // Re-initialize dynamic Lucide icons in newly created elements
-  lucide.createIcons();
+  renderIcons();
   calculateTotals();
   updateUndoRedoButtons();
 }
@@ -3198,7 +3204,7 @@ function updateGreetingToggleState() {
   }
   if (DOM.iconToggleGreeting) {
     DOM.iconToggleGreeting.setAttribute('data-lucide', show ? 'eye' : 'eye-off');
-    lucide.createIcons();
+    renderIcons();
   }
 }
 
@@ -3279,7 +3285,7 @@ function renderSavedInvoicesList(searchQuery = '') {
         </div>
       `;
     }
-    lucide.createIcons();
+    renderIcons();
     return;
   }
 
@@ -3388,7 +3394,7 @@ function renderSavedInvoicesList(searchQuery = '') {
     DOM.savedInvoicesList.appendChild(card);
   });
 
-  lucide.createIcons();
+  renderIcons();
 }
 
 // Function to handle inline editing of invoice name & custom notes on a card
@@ -3417,7 +3423,7 @@ function openInlineEditForInvoice(card, inv) {
       </div>
     </div>
   `;
-  lucide.createIcons();
+  renderIcons();
 
   const nameInput = card.querySelector('.inline-name-input');
   const notesInput = card.querySelector('.inline-notes-input');
@@ -3588,7 +3594,7 @@ let loadedFromDraft = false;
 // Application Initialization
 function initApp() {
   setupSidebar();
-  lucide.createIcons();
+  renderIcons();
   setupLogoUploader();
   setupPaperSizeSelector();
   setupInvoiceTypeSelector();
