@@ -283,6 +283,9 @@ export function clearLoginFailures(req, identifier = '') {
 
 export function securityHeadersMiddleware(req, res, next) {
   const isInvoiceEditor = req.path === '/invoice-app/index.html' || req.path === '/invoice-app/'
+  const isLinkTree = req.path === '/linktree/' || req.path === '/linktree/index.html'
+  // Link tree loads FontAwesome (stylesheet + webfonts) from cdnjs
+  const linkTreeCdn = isLinkTree ? ' https://cdnjs.cloudflare.com' : ''
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', isInvoiceEditor ? 'SAMEORIGIN' : 'DENY')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
@@ -304,8 +307,8 @@ export function securityHeadersMiddleware(req, res, next) {
     [
       "default-src 'self'",
       scriptSrc,
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' data: https://fonts.gstatic.com",
+      `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${linkTreeCdn}`,
+      `font-src 'self' data: https://fonts.gstatic.com${linkTreeCdn}`,
       "img-src 'self' data: blob: https:",
       "media-src 'self' data: blob: https:",
       "connect-src 'self' https: ws: wss:",
