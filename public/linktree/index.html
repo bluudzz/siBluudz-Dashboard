@@ -2,772 +2,224 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bluudz Store - Official TikTok Bio Link</title>
-  <meta name="description" content="Kumpulan link official Bluudz Store, produk pilihan, promo Shopee, Tokopedia, & WhatsApp Admin.">
-
-  <!-- Google Fonts: Outfit & Inter -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bluudz Store | Link resmi</title>
+  <meta name="description" content="Link resmi Bluudz Store: pembayaran QRIS, Saweria, Discord, dan YouTube. Streamer Grow a Garden Roblox, live tiap hari.">
+  <meta name="theme-color" content="#0d2208">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-
-  <!-- FontAwesome Icons -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
-    /* --- DESIGN SYSTEM & CSS VARIABLES --- */
     :root {
-      --font-heading: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
-      --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      
-      /* Glassmorphism Color Palette */
-      --bg-dark: #030712;
-      --card-bg: rgba(15, 23, 42, 0.65);
-      --card-border: rgba(168, 85, 247, 0.25);
-      --card-hover-bg: rgba(30, 27, 75, 0.85);
-      --card-hover-border: rgba(192, 132, 252, 0.8);
-      --text-main: #f8fafc;
-      --text-muted: #cbd5e1;
-      --primary-accent: #c084fc;
-      --badge-bg: linear-gradient(135deg, #a855f7, #6366f1);
-      --badge-text: #ffffff;
-      --glow-shadow: 0 10px 30px rgba(168, 85, 247, 0.4);
-      --avatar-border: #c084fc;
-      --aura-color: rgba(168, 85, 247, 0.35);
-
-      --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275);
-      --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+      --night: #0d2208;
+      --dusk: #1c3f0f;
+      --leaf: #28521a;
+      --leaf-hover: #326522;
+      --leaf-line: #47803a;
+      --cream: #f6f3df;
+      --sage: #bdd6a3;
+      --sun: #ffcb4d;
+      --sun-hover: #ffd970;
+      --soil: #3b2413;
     }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+    * { box-sizing: border-box; margin: 0; }
 
     body {
-      font-family: var(--font-body);
-      background-color: var(--bg-dark);
-      color: var(--text-main);
       min-height: 100vh;
-      line-height: 1.5;
-      -webkit-font-smoothing: antialiased;
+      min-height: 100svh;
       display: flex;
-      justify-content: center;
-      align-items: flex-start;
-      padding: 2.5rem 1rem;
-      position: relative;
+      flex-direction: column;
+      font-family: Fredoka, ui-rounded, system-ui, sans-serif;
+      color: var(--cream);
+      background: linear-gradient(var(--night), var(--dusk)) var(--night);
+      line-height: 1.45;
       overflow-x: hidden;
-    }
-
-    /* 3D WebGL Light Tunnel Background Canvas */
-    .tunnel-bg-canvas {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100vw;
-      height: 100vh;
-      z-index: 0;
-      pointer-events: none;
-      display: block;
-    }
-
-    h1, h2, h3, h4, h5, h6 {
-      font-family: var(--font-heading);
-    }
-
-    /* Container */
-    .bio-container {
-      width: 100%;
-      max-width: 480px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
       position: relative;
-      z-index: 10;
-      animation: fadeIn 0.8s var(--ease-smooth) forwards;
     }
 
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(16px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    /* Ambient Glowing Aura */
-    .ambient-aura {
-      position: absolute;
-      top: 10px;
-      width: 190px;
-      height: 190px;
-      background: var(--aura-color);
-      border-radius: 50%;
-      filter: blur(55px);
-      z-index: -1;
-      pointer-events: none;
-      animation: auraPulse 5s infinite ease-in-out;
-    }
-
-    @keyframes auraPulse {
-      0%, 100% { transform: scale(1); opacity: 0.4; }
-      50% { transform: scale(1.3); opacity: 0.7; }
-    }
-
-    /* Profile Header */
-    .profile-header {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      margin-bottom: 2.25rem;
+    main {
       width: 100%;
+      max-width: 460px;
+      margin: 0 auto;
+      padding: 1.75rem 1.25rem .25rem;
       position: relative;
       z-index: 1;
     }
 
-    .profile-avatar-wrapper {
-      position: relative;
-      margin-bottom: 1.25rem;
-    }
+    /* Profil */
+    .profile { text-align: center; margin-bottom: 1.5rem; }
 
-    .profile-avatar {
-      width: 115px;
-      height: 115px;
-      border-radius: 50%;
-      object-fit: cover;
-      border: 3px solid var(--avatar-border);
-      box-shadow: var(--glow-shadow), 0 0 25px rgba(168, 85, 247, 0.5);
-      background-color: var(--card-bg);
+    .avatar {
       display: block;
-      animation: floatAvatar 4s infinite ease-in-out;
-    }
-
-    @keyframes floatAvatar {
-      0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-6px); }
-    }
-
-    .verified-badge {
-      position: absolute;
-      bottom: 4px;
-      right: 4px;
-      background: #3b82f6;
-      color: #ffffff;
-      width: 28px;
-      height: 28px;
+      width: 128px;
+      height: 128px;
+      margin: 0 auto 1rem;
       border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.8rem;
-      border: 2px solid #ffffff;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+      border: 4px solid var(--sun);
+      background: var(--leaf);
     }
 
-    .profile-name {
-      font-size: 1.75rem;
-      font-weight: 800;
-      line-height: 1.2;
-      color: var(--text-main);
-      margin-bottom: 0.1rem;
-      letter-spacing: -0.025em;
-      text-shadow: 0 2px 15px rgba(168, 85, 247, 0.4);
-    }
+    h1 { font-size: 2rem; font-weight: 600; line-height: 1.15; }
 
-    .profile-handle {
-      font-size: 0.95rem;
-      font-weight: 700;
-      color: var(--primary-accent);
-      margin-bottom: 0.85rem;
-      letter-spacing: 0.02em;
-      text-shadow: 0 0 10px rgba(192, 132, 252, 0.5);
-      text-decoration: none;
+    .handle {
       display: inline-block;
-      transition: all 0.2s ease;
-    }
-
-    .profile-handle:hover {
-      opacity: 0.85;
-      text-decoration: underline;
-    }
-
-    .profile-bio {
-      font-size: 0.95rem;
-      color: var(--text-muted);
-      max-width: 400px;
-      line-height: 1.6;
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
-    }
-
-    /* Links Section */
-    .links-list {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      gap: 1.15rem;
-      margin-bottom: 2.75rem;
-      position: relative;
-      z-index: 1;
-    }
-
-    .link-card {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      width: 100%;
-      padding: 1.1rem 1.35rem;
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      border-radius: 20px;
-      color: var(--text-main);
+      padding: .35rem .5rem;
+      color: var(--sun);
+      font-weight: 500;
       text-decoration: none;
-      font-weight: 600;
-      font-size: 0.975rem;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
-      cursor: pointer;
-      position: relative;
-      overflow: hidden;
-      user-select: none;
-      transition: all 0.25s var(--ease-smooth);
     }
+    .handle:hover { text-decoration: underline; }
 
-    .link-card:hover {
-      background: var(--card-hover-bg);
-      border-color: var(--card-hover-border);
-      transform: translateY(-4px) scale(1.02);
-      box-shadow: 0 14px 35px rgba(168, 85, 247, 0.45), 0 0 25px rgba(168, 85, 247, 0.35);
-    }
+    .bio { color: var(--sage); max-width: 32ch; margin: .25rem auto 0; text-wrap: balance; }
 
-    .link-card:active {
-      transform: scale(0.98);
-    }
+    /* Tombol */
+    .links { list-style: none; padding: 0; display: grid; gap: .75rem; }
 
-    .link-left {
+    .link {
       display: flex;
       align-items: center;
-      gap: 0.9rem;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .link-icon {
-      width: 42px;
-      height: 42px;
-      border-radius: 12px;
-      background: rgba(168, 85, 247, 0.18);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.2rem;
-      flex-shrink: 0;
-      color: var(--primary-accent);
-      border: 1px solid rgba(168, 85, 247, 0.3);
-      box-shadow: 0 0 15px rgba(168, 85, 247, 0.2);
-    }
-
-    .link-title {
-      font-family: var(--font-heading);
-      font-weight: 700;
-      letter-spacing: -0.01em;
-    }
-
-    .link-badge {
-      background: var(--badge-bg);
-      color: var(--badge-text);
-      font-size: 0.725rem;
-      font-weight: 800;
-      padding: 0.35rem 0.75rem;
-      border-radius: 20px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      box-shadow: 0 4px 15px rgba(168, 85, 247, 0.4);
-      flex-shrink: 0;
-    }
-
-    /* Continuous Micro-Animations */
-    .anim-pulse {
-      animation: pulseGlow 2s infinite var(--ease-smooth);
-    }
-
-    @keyframes pulseGlow {
-      0%, 100% {
-        box-shadow: 0 0 0 0 rgba(168, 85, 247, 0.4);
-        border-color: var(--primary-accent);
-      }
-      50% {
-        box-shadow: 0 0 28px 8px rgba(168, 85, 247, 0.5);
-        border-color: #c084fc;
-      }
-    }
-
-    .anim-bounce {
-      animation: bounceMini 2s infinite var(--ease-smooth);
-    }
-
-    @keyframes bounceMini {
-      0%, 20%, 50%, 80%, 100% { transform: translateY(0); }
-      40% { transform: translateY(-6px); }
-      60% { transform: translateY(-3px); }
-    }
-
-    .anim-shimmer {
-      animation: shimmerGlow 2.5s infinite linear;
-    }
-
-    @keyframes shimmerGlow {
-      0% { border-color: var(--card-border); }
-      50% { border-color: var(--primary-accent); box-shadow: var(--glow-shadow); }
-      100% { border-color: var(--card-border); }
-    }
-
-    /* Social Media Footer */
-    .social-footer {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 1.35rem;
-      width: 100%;
-      position: relative;
-      z-index: 1;
-    }
-
-    .social-icons-container {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 0.9rem;
-      margin-top: 1.25rem;
-    }
-
-    .social-icon-btn {
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      color: var(--text-main);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.35rem;
+      gap: .9rem;
+      min-height: 68px;
+      padding: .75rem 1rem;
+      border-radius: 18px;
+      border: 2px solid var(--leaf-line);
+      background: var(--leaf);
+      color: var(--cream);
       text-decoration: none;
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-      transition: all 0.25s var(--ease-spring);
+      transition: background-color .15s, transform .15s;
     }
+    .link:hover { background: var(--leaf-hover); }
+    .link:active { transform: translateY(2px); }
 
-    .social-icon-btn:hover {
-      background: var(--card-hover-bg);
-      border-color: var(--primary-accent);
-      color: var(--primary-accent);
-      transform: translateY(-4px) scale(1.2) rotate(8deg);
-      box-shadow: 0 10px 25px rgba(168, 85, 247, 0.4);
+    .link svg { width: 28px; height: 28px; flex: none; fill: var(--sage); }
+    .link strong { display: block; font-size: 1.1rem; font-weight: 500; line-height: 1.25; }
+    .link small { display: block; font-size: .9rem; color: var(--sage); }
+
+    .link.pay {
+      min-height: 84px;
+      background: var(--sun);
+      border-color: var(--sun);
+      border-bottom: 5px solid #c98a16;
+      color: #372305;
     }
+    .link.pay:hover { background: var(--sun-hover); }
+    .link.pay svg { width: 38px; height: 38px; fill: #372305; }
+    .link.pay strong { font-size: 1.3rem; font-weight: 600; }
+    .link.pay small { color: #5c3f0c; }
 
-    .social-icon-btn:active {
-      transform: scale(0.9);
-    }
+    a:focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; border-radius: 18px; }
 
-    .footer-credits {
-      font-size: 0.825rem;
-      color: var(--text-muted);
+    /* Kebun */
+    .garden { margin-top: auto; position: relative; height: 210px; overflow: hidden; }
+    .garden svg { position: absolute; bottom: 0; left: 50%; width: 1600px; height: 210px; margin-left: -800px; }
+    footer {
+      background: var(--soil);
+      color: #dcc6ad;
       text-align: center;
+      font-size: .875rem;
+      padding: .75rem 1rem 1rem;
     }
 
-    .footer-credits strong {
-      color: var(--text-main);
+    .firefly {
+      position: absolute;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--sun);
+      opacity: 0;
+      animation: glow 6s ease-in-out infinite;
+    }
+    @keyframes glow {
+      0%, 100% { opacity: 0; transform: translate(0, 0); }
+      50% { opacity: .9; transform: translate(14px, -22px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .firefly { animation: none; opacity: .6; }
+      .link { transition: none; }
     }
   </style>
 </head>
 <body>
-
-  <!-- 3D WebGL Light Tunnel Background -->
-  <canvas id="tunnelCanvas" class="tunnel-bg-canvas"></canvas>
-
-  <main class="bio-container">
-    <!-- Ambient Aura -->
-    <div class="ambient-aura"></div>
-
-    <!-- Profile Header -->
-    <header class="profile-header">
-      <div class="profile-avatar-wrapper">
-        <img class="profile-avatar" src="assets/profile.jpg" alt="Bluudz Profile Photo">
-        <div class="verified-badge" title="Official Verified Profile">
-          <i class="fas fa-check"></i>
-        </div>
-      </div>
-
-      <h1 class="profile-name">Bluudz Store</h1>
-      <a href="https://www.tiktok.com/@bluudzstore" target="_blank" rel="noopener noreferrer" class="profile-handle">@bluudzstore</a>
-      <p class="profile-bio">
-        🌾 Streamer GAG Roblox<br>
-        ⚡ Live Tiap Hari<br>
-        🛒 Ready Stock Item & Kebutuhan GAG
-      </p>
-
-      <!-- Social Media Icons (Top) -->
-      <div class="social-icons-container">
-        <a href="https://www.tiktok.com/@bluudzstore" target="_blank" rel="noopener noreferrer" class="social-icon-btn" title="TikTok @bluudzstore">
-          <i class="fab fa-tiktok"></i>
-        </a>
-        <a href="https://www.youtube.com/@sibluudz" target="_blank" rel="noopener noreferrer" class="social-icon-btn" title="YouTube @sibluudz">
-          <i class="fab fa-youtube"></i>
-        </a>
-        <a href="https://discord.gg/5wmwHG9A6T" target="_blank" rel="noopener noreferrer" class="social-icon-btn" title="Discord siBluudz">
-          <i class="fab fa-discord"></i>
-        </a>
-      </div>
+  <main>
+    <header class="profile">
+      <img class="avatar" src="assets/profile-288.webp" width="128" height="128" alt="Avatar Bluudz memakai topi jerami di kebun">
+      <h1>Bluudz Store</h1>
+      <a class="handle" href="https://www.tiktok.com/@bluudzstore" target="_blank" rel="noopener noreferrer">@bluudzstore</a>
+      <p class="bio">Live Grow a Garden tiap hari. Item dan kebutuhan GAG ready stock.</p>
     </header>
 
-    <!-- Interactive Links List -->
-    <section class="links-list">
-      <!-- 1. QRIS Payment -->
-      <a href="https://drive.usercontent.google.com/download?id=1w_Cq_xv-Xs5V77FSA-LWBe2wBjuC_Rke&export=view&authuser=0" target="_blank" rel="noopener noreferrer" class="link-card anim-pulse">
-        <div class="link-left">
-          <div class="link-icon">
-            <i class="fas fa-qrcode"></i>
-          </div>
-          <span class="link-title">Scan QRIS / QR Code Pembayaran</span>
-        </div>
-        <span class="link-badge">QRIS</span>
-      </a>
-
-      <!-- 2. Saweria -->
-      <a href="https://saweria.co/bluudz" target="_blank" rel="noopener noreferrer" class="link-card anim-pulse">
-        <div class="link-left">
-          <div class="link-icon">
-            <i class="fas fa-hand-holding-heart"></i>
-          </div>
-          <span class="link-title">Saweria Bluudz</span>
-        </div>
-        <span class="link-badge">DONASI</span>
-      </a>
-
-      <!-- 3. Discord siBluudz -->
-      <a href="https://discord.gg/5wmwHG9A6T" target="_blank" rel="noopener noreferrer" class="link-card anim-bounce">
-        <div class="link-left">
-          <div class="link-icon">
-            <i class="fab fa-discord"></i>
-          </div>
-          <span class="link-title">Discord siBluudz</span>
-        </div>
-        <span class="link-badge">COMMUNITY</span>
-      </a>
-
-      <!-- 4. YouTube siBluudz -->
-      <a href="https://www.youtube.com/@sibluudz" target="_blank" rel="noopener noreferrer" class="link-card anim-pulse">
-        <div class="link-left">
-          <div class="link-icon">
-            <i class="fab fa-youtube"></i>
-          </div>
-          <span class="link-title">YouTube siBluudz</span>
-        </div>
-        <span class="link-badge">CHANNEL</span>
-      </a>
-    </section>
-
-    <!-- Social Media Footer -->
-    <footer class="social-footer">
-      <div class="footer-credits">
-        <p>© 2026 <strong>Bluudz Store</strong> • All Links & Channels</p>
-      </div>
-    </footer>
+    <ul class="links">
+      <li>
+        <a class="link pay" href="https://drive.usercontent.google.com/download?id=1w_Cq_xv-Xs5V77FSA-LWBe2wBjuC_Rke&amp;export=view&amp;authuser=0" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h3v3h-3zm5 0h3v3h-3zm-2 3h2v2h-2zm-3 2h3v3h-3zm5 0h3v3h-3z"/></svg>
+          <span><strong>Bayar pakai QRIS</strong><small>Buka kode QR pembayaran</small></span>
+        </a>
+      </li>
+      <li>
+        <a class="link" href="https://discord.gg/5wmwHG9A6T" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189z"/></svg>
+          <span><strong>Discord siBluudz</strong><small>Gabung komunitas</small></span>
+        </a>
+      </li>
+      <li>
+        <a class="link" href="https://www.youtube.com/@sibluudz" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12z"/></svg>
+          <span><strong>YouTube siBluudz</strong><small>Tonton video terbaru</small></span>
+        </a>
+      </li>
+      <li>
+        <a class="link" href="https://saweria.co/bluudz" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.2 10.4 19.8C4.9 14.8 2 12.2 2 8.7 2 5.8 4.3 3.6 7.1 3.6c1.9 0 3.7.9 4.9 2.5 1.2-1.6 3-2.5 4.9-2.5C19.7 3.6 22 5.8 22 8.7c0 3.5-2.9 6.1-8.4 11.1z"/></svg>
+          <span><strong>Saweria</strong><small>Dukung stream Bluudz</small></span>
+        </a>
+      </li>
+    </ul>
   </main>
 
-  <!-- 3D WebGL 2 Light Tunnel Shader Engine -->
-  <script>
-    (function () {
-      const canvas = document.getElementById('tunnelCanvas');
-      if (!canvas) return;
-
-      const gl = canvas.getContext('webgl2', {
-        alpha: true,
-        antialias: false,
-        premultipliedAlpha: true
-      });
-
-      if (!gl) {
-        console.warn('WebGL 2 is not supported in this browser.');
-        return;
-      }
-
-      const vertexShaderSrc = `#version 300 es
-      in vec2 position;
-      void main() {
-        gl_Position = vec4(position, 0.0, 1.0);
-      }`;
-
-      const fragmentShaderSrc = `#version 300 es
-      precision highp float;
-      uniform vec2 iResolution;
-      uniform float iTime;
-      uniform float uSpeed;
-      uniform float uFlowDir;
-      uniform float uPulseSpeed;
-      uniform float uPulseLength;
-      uniform float uPulseBlend;
-      uniform float uPulseWidth;
-      uniform float uCableCount;
-      uniform float uThickness;
-      uniform float uRimWidth;
-      uniform float uWaviness;
-      uniform float uSway;
-      uniform float uSize;
-      uniform vec2 uCenter;
-      uniform vec2 uMouseOffset;
-      uniform float uGlow;
-      uniform float uFadeNear;
-      uniform float uFadeFar;
-      uniform float uBrightness;
-      uniform float uColorVariance;
-      uniform float uOpacity;
-      uniform vec3 uCableColor;
-      uniform vec3 uPulseColor;
-      uniform vec3 uTunnelColor;
-      uniform float uTunnelOpacity;
-      uniform float uGrain;
-      uniform float uGrainIntensity;
-      out vec4 fragColor;
-
-      void mainImage(out vec4 o, in vec2 fragCoord) {
-        float size = uSize * 2.0;
-        float flowDir = uFlowDir;
-        float speedBase = uSpeed * 4.0 * flowDir;
-        float waviness = uWaviness * 0.15;
-        float rotationOsc = uSway * 0.5;
-        float baseThick = uThickness * 0.35 + 0.05;
-        float borderWeight = uRimWidth * 0.15 + 0.01;
-        float cablesCount = floor(uCableCount);
-
-        vec2 res = iResolution.xy;
-        vec2 uv = (fragCoord - 0.5 * res) / min(res.y, res.x);
-        uv -= (uCenter + uMouseOffset);
-        uv /= (size + 0.0001);
-
-        float r = length(uv);
-        float angle = atan(uv.y, uv.x);
-        float depth = -log(r + 0.0001);
-
-        float swing = sin(iTime * (uSpeed * 0.5 + 0.1)) * rotationOsc;
-        float waveOffset = sin(depth * 1.2 + iTime * speedBase * 0.25) * waviness;
-
-        float angleNormalized = (angle / 6.2831853) + 0.5;
-        float finalAngle = fract(angleNormalized + waveOffset + swing);
-
-        float cableID = floor(finalAngle * cablesCount);
-        float gvX = (fract(finalAngle * cablesCount) - 0.5);
-
-        float rand = fract(sin(cableID * 12.9898) * 43758.5453);
-        float randSpeed = (0.4 + rand * 0.6) * speedBase * uPulseSpeed;
-        float cableThick = baseThick * (0.6 + rand * 0.4);
-
-        vec3 cableCol = uCableColor;
-        cableCol *= 1.0 + (rand - 0.5) * 0.4 * uColorVariance;
-        cableCol = mix(cableCol, uPulseColor, rand * 0.25 * uColorVariance);
-
-        float scroll = depth + (iTime * randSpeed);
-        float pulseFact = fract(scroll);
-
-        float distToCore = abs(gvX);
-        float wireMask = smoothstep(cableThick, cableThick - 0.05, distToCore);
-        float rimGlow = smoothstep(borderWeight, 0.0, abs(distToCore - cableThick));
-
-        float pulseThick = cableThick * uPulseWidth;
-        float pulseMask = smoothstep(pulseThick, pulseThick - 0.05 * uPulseWidth, distToCore);
-
-        float pulseDist = abs(pulseFact - 0.5);
-        float pulseTotal = uPulseLength;
-        float pulseCore = pulseTotal * (1.0 - uPulseBlend);
-        float pulseLo = min(pulseCore, pulseTotal - max(fwidth(scroll), 1e-4));
-        float dataPulse = 1.0 - smoothstep(pulseLo, pulseTotal, pulseDist);
-
-        float aBody = wireMask * uTunnelOpacity;
-        float aRim = rimGlow;
-        float aPulse = clamp(dataPulse * pulseMask, 0.0, 1.0);
-
-        vec3 fiberCol = uTunnelColor * aBody
-          + cableCol * aRim * 1.3 * uGlow
-          + uPulseColor * dataPulse * 3.0 * pulseMask;
-
-        float distFade = smoothstep(0.0, uFadeNear, r) * smoothstep(uFadeFar, uFadeFar - 0.9, r);
-        float inten = clamp(aBody + aRim + aPulse, 0.0, 1.0) * distFade;
-
-        vec3 finalCol = fiberCol * uBrightness;
-        float alpha = clamp(inten, 0.0, 1.0) * uOpacity;
-        vec3 outRgb = finalCol * alpha;
-
-        if (uGrain > 0.5) {
-          float gv = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + iTime) * 43758.5453) - 0.5) * uGrainIntensity;
-          outRgb = clamp(outRgb + gv, 0.0, 1.0);
-          alpha = clamp(alpha + gv, 0.0, 1.0);
-        }
-
-        o = vec4(outRgb, alpha);
-      }
-
-      void main() {
-        vec4 o = vec4(0.0);
-        mainImage(o, gl_FragCoord.xy);
-        fragColor = o;
-      }`;
-
-      function createShader(gl, type, source) {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, source);
-        gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-          console.error(gl.getShaderInfoLog(shader));
-          gl.deleteShader(shader);
-          return null;
-        }
-        return shader;
-      }
-
-      const vs = createShader(gl, gl.VERTEX_SHADER, vertexShaderSrc);
-      const fs = createShader(gl, gl.FRAGMENT_SHADER, fragmentShaderSrc);
-      const program = gl.createProgram();
-      gl.attachShader(program, vs);
-      gl.attachShader(program, fs);
-      gl.linkProgram(program);
-
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        console.error(gl.getProgramInfoLog(program));
-        return;
-      }
-
-      gl.useProgram(program);
-
-      // Fullscreen Triangle
-      const positionBuffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
-        -1.0, -1.0,
-         3.0, -1.0,
-        -1.0,  3.0
-      ]), gl.STATIC_DRAW);
-
-      const posAttr = gl.getAttribLocation(program, 'position');
-      gl.enableVertexAttribArray(posAttr);
-      gl.vertexAttribPointer(posAttr, 2, gl.FLOAT, false, 0, 0);
-
-      // Uniform Locations
-      const uLoc = {
-        iTime: gl.getUniformLocation(program, 'iTime'),
-        iResolution: gl.getUniformLocation(program, 'iResolution'),
-        uSpeed: gl.getUniformLocation(program, 'uSpeed'),
-        uFlowDir: gl.getUniformLocation(program, 'uFlowDir'),
-        uPulseSpeed: gl.getUniformLocation(program, 'uPulseSpeed'),
-        uPulseLength: gl.getUniformLocation(program, 'uPulseLength'),
-        uPulseBlend: gl.getUniformLocation(program, 'uPulseBlend'),
-        uPulseWidth: gl.getUniformLocation(program, 'uPulseWidth'),
-        uCableCount: gl.getUniformLocation(program, 'uCableCount'),
-        uThickness: gl.getUniformLocation(program, 'uThickness'),
-        uRimWidth: gl.getUniformLocation(program, 'uRimWidth'),
-        uWaviness: gl.getUniformLocation(program, 'uWaviness'),
-        uSway: gl.getUniformLocation(program, 'uSway'),
-        uSize: gl.getUniformLocation(program, 'uSize'),
-        uCenter: gl.getUniformLocation(program, 'uCenter'),
-        uMouseOffset: gl.getUniformLocation(program, 'uMouseOffset'),
-        uGlow: gl.getUniformLocation(program, 'uGlow'),
-        uFadeNear: gl.getUniformLocation(program, 'uFadeNear'),
-        uFadeFar: gl.getUniformLocation(program, 'uFadeFar'),
-        uBrightness: gl.getUniformLocation(program, 'uBrightness'),
-        uColorVariance: gl.getUniformLocation(program, 'uColorVariance'),
-        uOpacity: gl.getUniformLocation(program, 'uOpacity'),
-        uCableColor: gl.getUniformLocation(program, 'uCableColor'),
-        uPulseColor: gl.getUniformLocation(program, 'uPulseColor'),
-        uTunnelColor: gl.getUniformLocation(program, 'uTunnelColor'),
-        uTunnelOpacity: gl.getUniformLocation(program, 'uTunnelOpacity'),
-        uGrain: gl.getUniformLocation(program, 'uGrain'),
-        uGrainIntensity: gl.getUniformLocation(program, 'uGrainIntensity')
-      };
-
-      // Set Shader Parameters (Purple & Indigo Neon Light Tunnel)
-      gl.uniform1f(uLoc.uSpeed, 0.1);
-      gl.uniform1f(uLoc.uFlowDir, -1.0);
-      gl.uniform1f(uLoc.uPulseSpeed, 2.0);
-      gl.uniform1f(uLoc.uPulseLength, 0.28);
-      gl.uniform1f(uLoc.uPulseBlend, 1.0);
-      gl.uniform1f(uLoc.uPulseWidth, 1.0);
-      gl.uniform1f(uLoc.uCableCount, 22.0);
-      gl.uniform1f(uLoc.uThickness, 0.35);
-      gl.uniform1f(uLoc.uRimWidth, 0.15);
-      gl.uniform1f(uLoc.uWaviness, 0.3);
-      gl.uniform1f(uLoc.uSway, 0.5);
-      gl.uniform1f(uLoc.uSize, 1.0);
-      gl.uniform2f(uLoc.uCenter, 0.0, 0.0);
-      gl.uniform1f(uLoc.uGlow, 1.2);
-      gl.uniform1f(uLoc.uFadeNear, 0.45);
-      gl.uniform1f(uLoc.uFadeFar, 2.0);
-      gl.uniform1f(uLoc.uBrightness, 1.15);
-      gl.uniform1f(uLoc.uColorVariance, 1.0);
-      gl.uniform1f(uLoc.uOpacity, 1.0);
-      gl.uniform3f(uLoc.uCableColor, 0.6588, 0.3333, 0.9686); // #A855F7
-      gl.uniform3f(uLoc.uPulseColor, 0.7529, 0.5176, 0.9882); // #C084FC
-      gl.uniform3f(uLoc.uTunnelColor, 0.3215, 0.1529, 1.0);   // #5227FF
-      gl.uniform1f(uLoc.uTunnelOpacity, 0.15);
-      gl.uniform1f(uLoc.uGrain, 1.0);
-      gl.uniform1f(uLoc.uGrainIntensity, 0.04);
-
-      // Handle Resize
-      function resize() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        canvas.width = Math.floor(w * dpr);
-        canvas.height = Math.floor(h * dpr);
-        gl.viewport(0, 0, canvas.width, canvas.height);
-        gl.uniform2f(uLoc.iResolution, canvas.width, canvas.height);
-      }
-      window.addEventListener('resize', resize);
-      resize();
-
-      // Mouse Interaction
-      let currentMouse = [0.0, 0.0];
-      let targetMouse = [0.0, 0.0];
-
-      window.addEventListener('mousemove', (e) => {
-        const nx = (e.clientX / window.innerWidth) - 0.5;
-        const ny = 0.5 - (e.clientY / window.innerHeight);
-        targetMouse = [nx * 0.18, ny * 0.18];
-      });
-
-      window.addEventListener('mouseleave', () => {
-        targetMouse = [0.0, 0.0];
-      });
-
-      // Render Loop
-      const t0 = performance.now();
-      let raf = 0;
-
-      function render(t) {
-        const time = (t - t0) * 0.001;
-        gl.uniform1f(uLoc.iTime, time);
-
-        // Smooth Mouse Lerp
-        currentMouse[0] += (targetMouse[0] - currentMouse[0]) * 0.05;
-        currentMouse[1] += (targetMouse[1] - currentMouse[1]) * 0.05;
-        gl.uniform2f(uLoc.uMouseOffset, currentMouse[0], currentMouse[1]);
-
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        raf = requestAnimationFrame(render);
-      }
-
-      // Visibility Optimization
-      document.addEventListener('visibilitychange', () => {
-        if (document.hidden) {
-          cancelAnimationFrame(raf);
-          raf = 0;
-        } else if (raf === 0) {
-          raf = requestAnimationFrame(render);
-        }
-      });
-
-      raf = requestAnimationFrame(render);
-    })();
-  </script>
+  <div class="garden" aria-hidden="true">
+    <svg viewBox="0 0 1600 210">
+      <defs>
+        <g id="carrot">
+          <path d="M0-4C-4-26-20-32-26-46-10-44-4-34 0-22 0-40-6-50 0-64 8-50 4-38 3-22 8-36 14-44 28-46 22-32 8-26 4-4z" fill="#5fa63a"/>
+          <path d="M-13 0C-13-9 13-9 13 0 13 8 9 14 7 20H-7C-9 14-13 8-13 0z" fill="#ef7f2d"/>
+          <path d="M-8 4h7M2 10h6" stroke="#b9550f" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <g id="sunflower">
+          <path d="M0 0V-96" stroke="#4b8a2f" stroke-width="7"/>
+          <path d="M0-28C-14-48-32-46-38-44-34-28-18-20 0-28zM0-46C14-66 30-64 36-62 32-46 18-40 0-46z" fill="#5fa63a"/>
+          <g transform="translate(0 -108)" fill="#ffcb4d">
+            <g id="petals"><ellipse rx="8" ry="29"/><ellipse rx="8" ry="29" transform="rotate(45)"/><ellipse rx="8" ry="29" transform="rotate(90)"/><ellipse rx="8" ry="29" transform="rotate(135)"/></g>
+            <circle r="13" fill="#6b3d17"/>
+          </g>
+        </g>
+        <pattern id="fence" width="40" height="110" patternUnits="userSpaceOnUse" y="70">
+          <path d="M4 110V16L18 4 32 16V110z" fill="#2d5a1d"/>
+          <path d="M0 40h40v9H0zM0 78h40v9H0z" fill="#2d5a1d"/>
+        </pattern>
+      </defs>
+      <rect y="70" width="1600" height="110" fill="url(#fence)"/>
+      <use href="#sunflower" x="470" y="170"/><use href="#sunflower" x="535" y="186"/>
+      <use href="#sunflower" x="1130" y="172"/><use href="#sunflower" x="1068" y="188"/>
+      <use href="#sunflower" x="655" y="176"/><use href="#sunflower" x="945" y="176"/>
+      <use href="#sunflower" x="180" y="176"/><use href="#sunflower" x="1420" y="176"/>
+      <rect y="166" width="1600" height="44" fill="#3b2413"/>
+      <g>
+        <use href="#carrot" x="60" y="164"/><use href="#carrot" x="260" y="164"/><use href="#carrot" x="340" y="164"/>
+        <use href="#carrot" x="720" y="164"/><use href="#carrot" x="800" y="164"/>
+        <use href="#carrot" x="880" y="164"/><use href="#carrot" x="1240" y="164"/>
+        <use href="#carrot" x="1320" y="164"/><use href="#carrot" x="1540" y="164"/>
+      </g>
+      <path d="M0 178H1600V204H0z" fill="#8a5a30"/>
+      <path d="M0 178H1600V183H0z" fill="#a87443"/>
+      <path d="M200 178v26M620 178v26M980 178v26M1400 178v26" stroke="#5d3919" stroke-width="3"/>
+    </svg>
+    <i class="firefly" style="left:18%;top:52px"></i>
+    <i class="firefly" style="left:44%;top:30px;animation-delay:-2s"></i>
+    <i class="firefly" style="left:71%;top:60px;animation-delay:-4s"></i>
+    <i class="firefly" style="left:88%;top:34px;animation-delay:-1s"></i>
+  </div>
+  <footer>© 2026 Bluudz Store</footer>
 </body>
 </html>
